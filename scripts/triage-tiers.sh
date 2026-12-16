@@ -1,7 +1,8 @@
 #!/bin/bash
 # scripts/triage-tiers.sh — print the level x vendor table from the tiers file,
 # for planning: which vendor may serve which level, on which model and effort,
-# and on what basis. Entries whose basis is "guess" are flagged: they are an
+# and on what basis. Entries whose basis is "guess" (or a dated "guess <date>",
+# e.g. modes.agy) are flagged: they are an
 # unverified cross-vendor mapping until a parity run replaces them.
 #
 # Usage: triage-tiers.sh                  the table (human-readable)
@@ -164,12 +165,12 @@ if [ "$BAKEOFF" -eq 1 ]; then
 fi
 
 # One cell: "model·effort (basis)", "-" when the vendor is not listed there, and a
-# trailing GUESS flag when the basis is a guess.
+# trailing GUESS flag when the basis is a guess ("guess", or "guess <date>").
 CELL='def cell: if . == null then "-"
   else (.model // "?") + (if .effort then "·" + .effort else "" end)
        + (if .agent then " [" + .agent + "]" else "" end)
        + (if .basis then " (" + .basis + ")" else "" end)
-       + (if .basis == "guess" then " GUESS" else "" end) end;'
+       + (if (.basis | type) == "string" and (.basis | test("^guess( |$)")) then " GUESS" else "" end) end;'
 
 echo "tiers: $TIERS (asOf $(jq -r '.asOf // "?"' "$TIERS"))"
 echo ""
@@ -190,7 +191,7 @@ jq -r "$CELL"' .modes | to_entries[] | .key as $v | .value | to_entries[] | [$v,
 
 echo ""
 jq -r '(.parity // []) | sort_by(.date) | last | if . == null then "parity: no note recorded" else "parity (latest): \(.date) \(.by // "?"): \(.note // "")" end' "$TIERS"
-GUESSES=$(jq '[.. | objects | select(.basis? == "guess")] | length' "$TIERS")
+GUESSES=$(jq '[.. | objects | select((.basis? | type) == "string" and (.basis | test("^guess( |$)")))] | length' "$TIERS")
 if [ "$GUESSES" -gt 0 ]; then
   echo "GUESS: $GUESSES entr$( [ "$GUESSES" -eq 1 ] && echo y || echo ies) rest on a guessed mapping — treat as unverified until a parity run replaces the basis."
 fi

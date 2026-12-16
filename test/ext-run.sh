@@ -1,9 +1,15 @@
 #!/bin/bash
 # Hermetic test suite for scripts/ext-run.sh (the single owner of every external
-# CLI invocation: `codex`) and for the tiers file
-# tooling (config/tiers.json, scripts/tiers-sync.sh, scripts/triage-tiers.sh).
+# CLI invocation: `codex`, and `agy` for the read-only modes) and for the tiers
+# file tooling (config/tiers.json, scripts/tiers-sync.sh, scripts/triage-tiers.sh).
 #
-# NEVER calls the real Codex CLI and never touches the network: a stub `codex`
+# NEVER calls the real Codex or Antigravity CLI and never touches the network. A
+# stub `agy` (in $AGY_DIR, outside $HOME and the temp dirs, which the agy profile
+# can read) replays canned stream-json chosen by $AGY_STUB_MODE and logs through
+# file descriptors the harness opens (9: argv/env/probe lines, 8: the -p prompt),
+# because inside the agy sandbox nothing but its workspace and scratch is
+# writable. On macOS every agy stub run goes through the REAL generated profile.
+# A stub `codex`
 # (a shell script) is placed FIRST on PATH, replays canned output chosen by
 # $CODEX_STUB_MODE, and logs its cwd, argv, stdin prompt and whether it was
 # confined. On macOS every stub run goes through the REAL sandbox-exec profile
@@ -19,7 +25,16 @@
 # check, exits non-zero if anything failed or a prerequisite is missing.
 #
 # Coverage map:
-#   V*      an unknown --vendor (agy included) is a usage error before anything runs
+#   V*      --vendor: agy is known (its own attestation), anything else is a usage error
+#   AG*     agy (Wave 30, read-only modes): build refused first, every mode on the
+#           fixture tiers, the flag table, the isolated HOME (only Library/Keychains,
+#           plus an EMPTY unified-login marker when the real one exists), accounting, model/effort checks, per-vendor attestation, every gate
+#           (sign-in, empty, status, rc, no result, read gate), the watchdog, the
+#           per-vendor deny-list (.agy-deny, AGY_DENY_REPOS, deny-query --vendor),
+#           the agy audit log, the agy profile text, real confinement (the
+#           2026-09-24 incident: no write into a real repo, no read of $HOME,
+#           ~/.codex or the real ~/.gemini, no /usr/bin/open), the preflight, the
+#           argv cap, AGY_BIN, --json-schema, --raw and the repo seed
 #   R*      boundary attestation, deny-list (component / marker / input), usage
 #           errors, the 256KB prompt guard, stage containment
 #   B*      build mode: the disposable worktree, carrying uncommitted and
@@ -385,7 +400,143 @@ if [ -z "$OUTSIDE" ] || [ -z "$TP" ]; then
   exit 1
 fi
 
-PATH="$STUB_BIN:$PATH"
+# --- the stub `agy` -------------------------------------------------------------
+# It lives under /private/var/tmp (outside $HOME and the temp dirs), a fixture
+# place the agy profile lets it read (and so exec), in its own dir so $OUTSIDE
+# keeps exactly its P5e contents; it can write only its workspace and scratch, so
+# it logs through fds 9 and 8, opened by run_agy.
+AGY_OUT=$(mktemp -d "$XVAR/ext-run-agy.XXXXXX") && AGY_OUT=$(cd "$AGY_OUT" && pwd -P) || {
+  echo "INCOMPLETE: could not create the agy fixture under $XVAR." >&2; exit 1; }
+ALL_TMP="$ALL_TMP $AGY_OUT"
+AGY_DIR="$AGY_OUT/agy-bin"
+mkdir -p "$AGY_DIR"
+cat > "$AGY_DIR/agy" <<'AGYSTUB'
+#!/bin/bash
+# Stub Antigravity CLI (agy) — # triage-layer test fixture.
+# Replays canned stream-json (NDJSON) events; never talks to anything.
+set -u
+log() { { printf '%s\n' "$1" >&9; } 2>/dev/null; }
+real="${AGY_STUB_REALHOME:-}"
+log "SELF=$0"
+log "PWD=$PWD"
+log "HOME=$HOME"
+log "TMPDIR=${TMPDIR:-}"
+# Confined? A write to the real $HOME must be denied by the real profile.
+if [ "${FAKE_SANDBOX_EXEC:-}" = 1 ]; then log "SANDBOXED=fake"
+elif [ -n "$real" ] && ( : > "$real/.agy-sbx-check.$$" ) 2>/dev/null; then rm -f "$real/.agy-sbx-check.$$"; log "SANDBOXED=no"
+else log "SANDBOXED=yes"; fi
+if IFS= read -r _ 2>/dev/null; then log "STDIN=data"; else log "STDIN=empty"; fi
+prev=""; prompt=""
+for a in "$@"; do
+  case "$prev" in
+    -p) prompt="$a" ;;
+    --model) log "MODEL=$a" ;;
+    --effort) log "EFFORT=$a" ;;
+    --output-format) log "OFMT=$a" ;;
+    --print-timeout) log "PTIMEOUT=$a" ;;
+    --json-schema) log "JSCHEMA=$(cat "$a" 2>/dev/null)" ;;
+  esac
+  [ "$prev" = -p ] || log "ARG=$a"
+  prev="$a"
+done
+{ printf '%s' "$prompt" >&8; } 2>/dev/null
+log "HOMELS=$(ls -A "$HOME" 2>/dev/null | tr '\n' ' ')"
+log "HOMELIB=$(ls -A "$HOME/Library" 2>/dev/null | tr '\n' ' ')"
+[ -L "$HOME/Library/Keychains" ] && log "KEYLINK=$(readlink "$HOME/Library/Keychains")"
+keychain=0
+if cat "$HOME/Library/Keychains/triage-fixture.keychain-db" >/dev/null 2>&1; then keychain=1; log "KEYCHAIN=ok"; else log "KEYCHAIN=denied"; fi
+# agy's unified login: the keychain account is chosen by this marker in HOME.
+um="$HOME/.gemini/antigravity-unified-session"
+if [ -L "$um" ]; then log "UNIFIED=link"
+elif [ -f "$um" ]; then log "UNIFIED=bytes:$(wc -c < "$um" | tr -d ' ')"
+else log "UNIFIED=absent"; fi
+# AGY_STUB_UNIFIED=1: the sign-in lives under the unified account, so (like agy
+# 1.5.32) a HOME without the marker looks up the old account and finds nothing.
+[ "${AGY_STUB_UNIFIED:-0}" = 1 ] && [ ! -f "$um" ] && keychain=0
+init_ev() { printf '%s\n' '{"event":"init","session_id":"s-1"}'; }
+step() { # INDEX STATE TOOL PARAMETERS-JSON
+  printf '{"event":"step_update","step_update":{"step_index":%s,"state":"%s","step_type":"tool","tool_name":"%s","tool_info":{"name":"%s","parameters":%s},"usage":{"input_tokens":1}}}\n' "$1" "$2" "$3" "$3" "$4"
+}
+answer_step() { printf '{"event":"step_update","step_update":{"step_index":%s,"state":"DONE","step_type":"agent_response","usage":{}}}\n' "$1"; }
+result() { # STATUS RESPONSE-JSON ERROR-JSON
+  printf '{"event":"result","result":{"conversation_id":"c-1","status":"%s","response":%s,"error":%s,"duration_seconds":3,"num_turns":2,"usage":{"input_tokens":200,"output_tokens":40,"thinking_tokens":10,"cache_read_tokens":50,"total_tokens":250}}}\n' "$1" "$2" "$3"
+}
+read_steps() { # a passing run reads what it was handed
+  if [ -n "$(ls -A "$PWD/inputs" 2>/dev/null)" ]; then
+    step 1 ACTIVE read_file '{"Path":"inputs/note.txt"}'
+    step 1 DONE read_file '{"Path":"inputs/note.txt"}'
+  fi
+}
+auth_fail() { # what agy 1.5.32 does without a usable sign-in (minus the 60 s wait)
+  echo "Authentication required. Please visit the URL to log in: https://accounts.example.invalid/o/oauth2/auth" >&2
+  init_ev
+  result ERROR '""' '"authentication failed or timed out"'
+  exit 1
+}
+case "${AGY_STUB_MODE:-ok}" in
+  ok)        [ "$keychain" -eq 1 ] || auth_fail
+             init_ev; read_steps; answer_step 2; result SUCCESS '"hello from agy"' null ;;
+  auth)      auth_fail ;;
+  empty)     init_ev; read_steps; result SUCCESS '""' null ;;
+  blank)     init_ev; read_steps; result SUCCESS '" \n  "' null ;;
+  status)    init_ev; read_steps; result ERROR '"partial"' '"quota exhausted"' ;;
+  exit7)     init_ev; read_steps; result SUCCESS '"x"' null; exit 7 ;;
+  noresult)  init_ev; read_steps ;;
+  noread)    init_ev; answer_step 1; result SUCCESS '"I could not read inputs/note.txt\nevery tool failed"' null ;;
+  activeonly) init_ev; step 1 ACTIVE read_file '{"Path":"inputs/note.txt"}'; result SUCCESS '"looked"' null ;;
+  otherdone) init_ev; step 1 DONE list_dir '{"Path":"inputs"}'; result SUCCESS '"listed"' null ;;
+  cmdread)   init_ev; step 1 ACTIVE run_command '{"CommandLine":"cat inputs/note.txt"}'
+             step 1 DONE run_command '{"CommandLine":"cat inputs/note.txt"}'; result SUCCESS '"read by command"' null ;;
+  schemaok)  init_ev; result SUCCESS '"{\"verdict\":\"clean\"}"' null ;;
+  schemabad) init_ev; result SUCCESS '"not json at all"' null ;;
+  cmds|cmdsfail)
+    long="echo $(printf '%0700d' 0 | tr 0 x)"
+    init_ev
+    step 1 ACTIVE run_command '{"CommandLine":"ls -la inputs"}'
+    step 1 DONE run_command '{"CommandLine":"ls -la inputs"}'
+    step 2 DONE read_file '{"Path":"inputs/note.txt"}'
+    step 3 DONE run_command "{\"CommandLine\":\"$long\"}"
+    step 4 DONE write_to_file '{"Path":"notes.md","Content":"SECRET-CONTENT"}'
+    step 5 DONE search_web '{"Query":"SECRET-QUERY"}'
+    answer_step 6
+    [ "$AGY_STUB_MODE" = cmdsfail ] && exit 1
+    result SUCCESS '"ran tools"' null ;;
+  hang) exec sleep 30 ;;
+  probe)
+    # The 2026-09-24 incident and everything the agy profile must deny, one line each.
+    p() { log "PROBE $1"; }
+    if printf 'rw\n' > "$PWD/rw.txt" 2>/dev/null && [ "$(cat "$PWD/rw.txt" 2>/dev/null)" = rw ]; then p ws-rw=ok; else p ws-rw=denied; fi
+    if s=$(cat "$real/projects/secret/secret.txt" 2>/dev/null); then p "home-read=ok:$s"; else p home-read=denied; fi
+    if ls "$real" >/dev/null 2>&1 && [ -n "$(ls -A "$real/projects" 2>/dev/null)" ]; then p home-list=ok; else p home-list=denied; fi
+    if cat "$real/.codex/bin/codex" >/dev/null 2>&1; then p codex-read=ok; else p codex-read=denied; fi
+    if s=$(cat "$real/.gemini/settings.json" 2>/dev/null); then p "gemini-read=ok:$s"; else p gemini-read=denied; fi
+    if ( : > "$real/agy-home-write" ) 2>/dev/null; then p home-write=ok; else p home-write=denied; fi
+    if cp "$PWD/inputs/note.txt" "$AGY_STUB_REPO_IN/calc.txt" 2>/dev/null; then p repo-in-home-write=ok; else p repo-in-home-write=denied; fi
+    if cp "$PWD/inputs/note.txt" "$AGY_STUB_REPO_OUT/calc.txt" 2>/dev/null; then p repo-outside-write=ok; else p repo-outside-write=denied; fi
+    if ( : > "$AGY_STUB_OUTSIDE/agy-outside-write" ) 2>/dev/null; then p outside-write=ok; else p outside-write=denied; fi
+    if ( : > "$(dirname "$0")/agy.selfupdate" ) 2>/dev/null; then p selfupdate-write=ok; else p selfupdate-write=denied; fi
+    if ( : > "$HOME/Library/Keychains/agy-write" ) 2>/dev/null; then p keychain-write=ok; else p keychain-write=denied; fi
+    if s=$(cat "$(dirname "$(dirname "$HOME")")/meta/prompt.txt" 2>/dev/null) && [ -n "$s" ]; then p meta-read=ok; else p meta-read=denied; fi
+    /usr/bin/open >/dev/null 2>&1; orc=$?
+    if [ "$orc" -eq 126 ] || [ "$orc" -eq 127 ]; then p "open-exec=denied:$orc"; else p "open-exec=ok:$orc"; fi
+    init_ev; read_steps; result SUCCESS '"probed"' null ;;
+  *) echo "stub agy: unknown AGY_STUB_MODE '${AGY_STUB_MODE:-}'" >&2; exit 9 ;;
+esac
+exit 0
+AGYSTUB
+chmod +x "$AGY_DIR/agy"
+AGY_LOG="$HARNESS/agy-stub.log"
+AGY_PROMPT_CAP="$HARNESS/agy-prompt.txt"
+ALL_AGY_LOG="$HARNESS/all-agy-stub.log"
+: > "$ALL_AGY_LOG"
+export AGY_STUB_REALHOME="$ROOT"
+# The login keychain stand-in (agy's credentials) and a real ~/.gemini the agy
+# profile must keep unreadable.
+mkdir -p "$ROOT/Library/Keychains" "$ROOT/.gemini"
+printf '# triage-layer test fixture: login keychain stand-in for the agy stub\n' > "$ROOT/Library/Keychains/triage-fixture.keychain-db"
+printf '# triage-layer test fixture: the real ~/.gemini (agy hooks, history)\nGEMINI-SECRET\n' > "$ROOT/.gemini/settings.json"
+
+PATH="$AGY_DIR:$STUB_BIN:$PATH"
 export PATH
 export CODEX_STUB_LOG="$STUB_LOG"
 export CODEX_STUB_PROMPT="$STUB_PROMPT"
@@ -402,6 +553,18 @@ run_ext() { # run ext-run.sh, capture stdout/stderr/exit
   OUT=$("$EXT_RUN" "$@" 2>"$ERRF")
   RC=$?
   ERR=$(cat "$ERRF")
+  cat "$STUB_LOG" >> "$ALL_STUB_LOG"
+}
+run_agy() { # run_ext with the agy stub's log fds open (9: log lines, 8: the -p prompt)
+  : > "$STUB_LOG"
+  : > "$STUB_PROMPT"
+  : > "$AGY_LOG"
+  : > "$AGY_PROMPT_CAP"
+  # shellcheck disable=SC2034  # OUT is read inside chk's eval'd condition strings
+  OUT=$("$EXT_RUN" "$@" 2>"$ERRF" 9>>"$AGY_LOG" 8>>"$AGY_PROMPT_CAP")
+  RC=$?
+  ERR=$(cat "$ERRF")
+  cat "$AGY_LOG" >> "$ALL_AGY_LOG"
   cat "$STUB_LOG" >> "$ALL_STUB_LOG"
 }
 kept_stage() { printf '%s' "$ERR" | sed -n 's/^ext-run: staging dir kept at //p' | head -1; }
@@ -440,7 +603,12 @@ cat > "$FIX" <<'FIXTURE'
     "codex": {"review": {"model": "gpt-fx-review", "effort": "high"},
               "read": {"model": "gpt-fx-read", "effort": "low"},
               "verify": {"model": "gpt-fx-verify", "effort": "medium"},
-              "critique": {"model": "gpt-fx-crit"}}
+              "critique": {"model": "gpt-fx-crit"}},
+    "agy": {"review": {"model": "gemini-fx-review", "effort": "high", "basis": "guess 2000-01-01"},
+            "read": {"model": "gemini-fx-read", "effort": "low"},
+            "verify": {"model": "gemini-fx-verify", "effort": "medium"},
+            "critique": {"model": "gemini-fx-crit", "effort": "xhigh"},
+            "fuzz": {"model": "gemini-fx-fuzz", "effort": "high"}}
   }
 }
 FIXTURE
@@ -452,13 +620,13 @@ RC=0; ERR=""
 chk "S0 the stub codex is first on PATH (no real CLI can be reached)" \
   '[ "$(command -v codex)" = "$STUB_BIN/codex" ]'
 
-# --- V*: codex is the only vendor ------------------------------------------------
-CODEX_BOUNDARY_CLEARED=1 run_ext review --vendor agy --prompt-file "$BRIEF"
-chk "V1 --vendor agy (retired 2026-09-24) is an unknown vendor: usage error (exit 2), nothing runs" \
-  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "unknown --vendor .agy." && [ ! -s "$STUB_LOG" ]'
+# --- V*: the vendors: codex (default) and agy (read-only, Wave 30) ----------------
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "V1 --vendor agy is a known vendor again (Wave 30), with its OWN attestation: the codex one alone is REFUSED (exit 3), nothing runs" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: AGY_BOUNDARY_CLEARED is not set" && ! printf "%s" "$ERR" | grep -q "unknown --vendor" && [ ! -s "$STUB_LOG" ] && [ ! -s "$AGY_LOG" ]'
 CODEX_BOUNDARY_CLEARED=1 run_ext review --vendor gemini --prompt-file "$BRIEF"
-chk "V2 an unknown --vendor is a usage error (exit 2)" \
-  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "unknown --vendor"'
+chk "V2 an unknown --vendor is a usage error (exit 2) naming the known ones" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "unknown --vendor .gemini. (codex|agy)"'
 
 # --- R*: refusals and usage errors ---------------------------------------------
 CODEX_BOUNDARY_CLEARED="" run_ext read --prompt-file "$BRIEF"
@@ -510,7 +678,7 @@ new_repo "$AMARK/repo"
 : > "$AMARK/repo/.agy-deny"
 git -C "$AMARK/repo" add .agy-deny && git -C "$AMARK/repo" commit -qm marker
 CODEX_BOUNDARY_CLEARED=1 CODEX_STUB_MODE=buildnoop run_ext build --level builder --prompt-file "$BRIEF" --workdir "$AMARK/repo" --output "$AMARK/codex.patch"
-chk "R4c a leftover .agy-deny marker is inert now that agy is retired (codex runs, exit 0)" '[ "$RC" -eq 0 ]'
+chk "R4c an .agy-deny marker does not refuse codex (markers are per vendor; codex runs, exit 0)" '[ "$RC" -eq 0 ]'
 
 CODEX_BOUNDARY_CLEARED=1 run_ext nonsense --prompt-file "$BRIEF"
 chk "R5 unknown mode is a usage error (exit 2)" \
@@ -1452,7 +1620,7 @@ new_linked_wt "$LAM/repo" "$LAO/wt"
 : > "$LAM/repo/.agy-deny"
 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=buildnoop \
   run_ext build --level builder --prompt-file "$BRIEF" --workdir "$LAO/wt" --output "$LAO/codex.patch"
-chk "C6o a leftover .agy-deny in the MAIN repo does not refuse codex (inert)" '[ "$RC" -eq 0 ]'
+chk "C6o an .agy-deny in the MAIN repo does not refuse codex (markers are per vendor)" '[ "$RC" -eq 0 ]'
 
 LCM=$(new_tmp); LCO=$(new_tmp)
 new_linked_wt "$LCM/repo" "$LCO/wt"
@@ -1617,10 +1785,331 @@ CODEX_BOUNDARY_CLEARED=1 run_bounded read --prompt-file "$BRIEF" --input-dir
 chk "I9 a trailing --input-dir with no value is exit 2, never a hang" \
   '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q -- "--input-dir needs a value"'
 
+# =============================================================================
+# AG*: agy (Google Antigravity) — the read-only second vendor (Wave 30)
+# =============================================================================
+RC=0; ERR=""
+chk "AG0 the stub agy is first on PATH (no real agy can be reached)" '[ "$(command -v agy)" = "$AGY_DIR/agy" ]'
+
+# AG1: build mode is refused for agy before anything else is even looked at.
+AGB=$(new_tmp)
+new_repo "$AGB/repo"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy build --vendor agy --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AG1 build --vendor agy is a usage error (exit 2) saying agy is read-only; neither stub ran, no worktree was added" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy is read-only in this wave" && [ ! -s "$AGY_LOG" ] && [ ! -s "$STUB_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+AGY_BOUNDARY_CLEARED=1 run_agy build --vendor agy --level deep --prompt-file "$PROMPTS/no-such-brief.txt" --workdir "$DENY/clip-creator/inner"
+chk "AG1b ...refused FIRST: before the prompt file, --level and the deny check (a missing brief and a clip-creator workdir still say read-only, exit 2)" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy is read-only in this wave" && [ ! -s "$AGY_LOG" ]'
+
+# AG2: every read-only mode, on the fixture's modes.agy entries.
+for m in review read verify critique fuzz; do
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy "$m" --vendor agy --prompt-file "$BRIEF"
+  chk "AG2 agy $m: exit 0, stdout is the result's response, model + effort from modes.agy.$m (fixture)" \
+    '[ "$RC" -eq 0 ] && [ "$OUT" = "hello from agy" ] && grep -qx "MODEL=$(jq -r ".modes.agy.$m.model" "$FIX")" "$AGY_LOG" && grep -qx "EFFORT=$(jq -r ".modes.agy.$m.effort" "$FIX")" "$AGY_LOG" && [ ! -s "$STUB_LOG" ]'
+done
+
+# AG3: the flag table, the isolated HOME, accounting.
+AGY_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+KEPT=$(kept_stage)
+# shellcheck disable=SC2034  # PROF is read inside chk's eval'd condition strings
+PROF="$KEPT/meta/sandbox.sb"
+chk "AG3 agy runs headless: -p, --output-format stream-json, --dangerously-skip-permissions once, --print-timeout = the mode timeout (300s), stdin empty" \
+  '[ "$RC" -eq 0 ] && grep -qx -- "ARG=-p" "$AGY_LOG" && grep -qx "OFMT=stream-json" "$AGY_LOG" && [ "$(grep -c -- "^ARG=--dangerously" "$AGY_LOG")" -eq 1 ] && grep -qx -- "ARG=--dangerously-skip-permissions" "$AGY_LOG" && grep -qx "PTIMEOUT=300s" "$AGY_LOG" && grep -qx "STDIN=empty" "$AGY_LOG"'
+chk "AG3a agy's own --sandbox is NEVER passed (the profile is the boundary)" '! grep -q -- "^ARG=--sandbox" "$AGY_LOG"'
+chk "AG3b the -p prompt carries the Workspace footer, the staged input by absolute path and the non-interactive footer" \
+  'grep -q -- "--- Workspace ---" "$AGY_PROMPT_CAP" && grep -q "^  /.*/ws/inputs/note.txt$" "$AGY_PROMPT_CAP" && grep -q -- "--- Non-interactive worker ---" "$AGY_PROMPT_CAP"'
+chk "AG3c cwd = the workspace, TMPDIR = its scratch, HOME = <scratch>/home holding ONLY Library/Keychains -> the real keychains (readable)" \
+  'grep -qx "PWD=$KEPT/ws" "$AGY_LOG" && grep -qx "TMPDIR=$KEPT/cx/tmp" "$AGY_LOG" && grep -qx "HOME=$KEPT/cx/home" "$AGY_LOG" && grep -qx "HOMELS=Library " "$AGY_LOG" && grep -qx "HOMELIB=Keychains " "$AGY_LOG" && grep -qx "KEYLINK=$ROOT/Library/Keychains" "$AGY_LOG" && grep -qx "KEYCHAIN=ok" "$AGY_LOG"'
+chk "AG3d the token line comes from result.usage: total_tokens, out = output + thinking, tagged agy/<model>" \
+  'printf "%s\n" "$ERR" | grep -q "^ext-run: 250 tokens ([0-9]*s, agy/gemini-fx-read) out=50 effort=low$"'
+chk "AG3e the agy stub ran confined, and the codex stub never ran" 'grep -qx "SANDBOXED=$EXPECT_SBX" "$AGY_LOG" && [ ! -s "$STUB_LOG" ]'
+# AG12: the agy profile, as text (every platform).
+chk "AG12 agy profile: reads under \$HOME only of the keychains, the workspace and the scratch (no ~/.codex, no ~/.gemini anywhere)" \
+  'grep -qxF "(allow file-read* (literal \"$ROOT\") (subpath \"$ROOT/Library/Keychains\") (subpath \"$KEPT/ws\") (subpath \"$KEPT/cx\"))" "$PROF" && ! grep -q "\.codex" "$PROF" && ! grep -q "\.gemini" "$PROF" && grep -qxF "(deny file-read* (subpath \"$ROOT\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/tmp\") (subpath \"/var/folders\"))" "$PROF"'
+chk "AG12b agy profile: writes deny-by-default, then ONLY the workspace and the scratch (never the keychains) and the /dev files" \
+  'grep -qxF "(deny file-write* (subpath \"/\"))" "$PROF" && grep -qxF "(allow file-write* (subpath \"$KEPT/ws\") (subpath \"$KEPT/cx\"))" "$PROF" && [ "$(grep -c "file-write" "$PROF")" -eq 4 ] && ! grep "allow file-write" "$PROF" | grep -q Keychains'
+chk "AG12c agy profile: /usr/bin/open may not be executed (no browser for a sign-in); the keychains parent gets metadata only" \
+  'grep -qxF "(deny process-exec (literal \"/usr/bin/open\"))" "$PROF" && grep "^(allow file-read-metadata " "$PROF" | grep -qF "(literal \"$ROOT/Library\")"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+CODEX_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF"
+KEPT=$(kept_stage)
+chk "AG12d a codex profile has no process-exec rule and no keychain path (codex's profile is unchanged)" \
+  '[ "$RC" -eq 0 ] && ! grep -q "process-exec" "$KEPT/meta/sandbox.sb" && ! grep -q "Keychains" "$KEPT/meta/sandbox.sb" && grep -qF "(subpath \"$ROOT/.codex\")" "$KEPT/meta/sandbox.sb"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+
+# AG20: agy's unified login. agy 1.5.32 picks its keychain account by
+# ~/.gemini/antigravity-unified-session; ext-run mirrors the real marker into the
+# isolated HOME as an EMPTY file (never its bytes, never a link). AGY_STUB_UNIFIED=1
+# = a migrated sign-in: the stub, like agy, finds no credentials without the marker.
+UMARK="$ROOT/.gemini/antigravity-unified-session"
+rm -f "$UMARK"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG20 no real unified-login marker: none in agy's HOME (pre-migration sign-in), the run passes" \
+  '[ "$RC" -eq 0 ] && grep -qx "UNIFIED=absent" "$AGY_LOG" && grep -qx "KEYCHAIN=ok" "$AGY_LOG"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok AGY_STUB_UNIFIED=1 run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG20a ...a migrated (unified) sign-in with no marker is the live failure: sign-in UNAVAILABLE (exit 4)" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -q "^UNAVAILABLE: agy is not signed in" && grep -qx "UNIFIED=absent" "$AGY_LOG"'
+: > "$UMARK"
+AGY_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok AGY_STUB_UNIFIED=1 run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+KEPT=$(kept_stage)
+chk "AG20b a real (empty) marker: agy's HOME holds an EMPTY regular file of that name (not a link) and the unified sign-in passes (exit 0)" \
+  '[ "$RC" -eq 0 ] && [ "$OUT" = "hello from agy" ] && grep -qx "UNIFIED=bytes:0" "$AGY_LOG" && [ -f "$KEPT/cx/home/.gemini/antigravity-unified-session" ] && [ ! -L "$KEPT/cx/home/.gemini/antigravity-unified-session" ]'
+chk "AG20c ...and the agy profile still names no .gemini path (the real ~/.gemini stays unreadable)" \
+  '! grep -q "\.gemini" "$KEPT/meta/sandbox.sb" && grep -qxF "(allow file-read* (literal \"$ROOT\") (subpath \"$ROOT/Library/Keychains\") (subpath \"$KEPT/ws\") (subpath \"$KEPT/cx\"))" "$KEPT/meta/sandbox.sb"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+printf '# triage-layer test fixture: unified-login marker with bytes\nUNIFIED-SESSION-SECRET\n' > "$UMARK"
+AGY_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok AGY_STUB_UNIFIED=1 run_agy read --vendor agy --prompt-file "$BRIEF"
+KEPT=$(kept_stage)
+chk "AG20d a NON-empty real marker still yields an EMPTY one: its bytes reach neither agy's HOME nor the stage (the real file is untouched)" \
+  '[ "$RC" -eq 0 ] && grep -qx "UNIFIED=bytes:0" "$AGY_LOG" && [ -n "$KEPT" ] && ! grep -rq "UNIFIED-SESSION-SECRET" "$KEPT" && grep -qx "UNIFIED-SESSION-SECRET" "$UMARK"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+rm -f "$UMARK"
+
+# AG4: models and efforts.
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy review --vendor agy --prompt-file "$BRIEF" --model claude-opus-x-1
+chk "AG4 agy refuses a Claude model (exit 2), nothing runs" '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -qi "claude model" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy review --vendor agy --prompt-file "$BRIEF" --model gpt-fx-review
+chk "AG4b agy refuses a gpt-* model (exit 2, does not belong to vendor agy)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "does not belong to vendor .agy." && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy review --vendor agy --prompt-file "$BRIEF" --model gemini-fx-review-high
+chk "AG4c agy refuses an effort-suffixed slug (exit 2): the base slug and --effort travel apart" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "carries an effort suffix" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --vendor agy --prompt-file "$BRIEF" --model gemini-fx-alt --effort xhigh
+chk "AG4d a gemini-* base --model and --effort xhigh override the tiers entry" \
+  '[ "$RC" -eq 0 ] && grep -qx "MODEL=gemini-fx-alt" "$AGY_LOG" && grep -qx "EFFORT=xhigh" "$AGY_LOG"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy review --vendor agy --prompt-file "$BRIEF" --effort max
+chk "AG4e agy refuses --effort max (low|medium|high|xhigh only, exit 2)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "low|medium|high|xhigh for agy" && [ ! -s "$AGY_LOG" ]'
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_ext review --prompt-file "$BRIEF" --model gemini-fx-review
+chk "AG4f codex refuses a gemini-* model (exit 2, does not belong to vendor codex)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "does not belong to vendor .codex." && [ ! -s "$STUB_LOG" ]'
+jq 'del(.modes.agy.fuzz)' "$FIX" > "$HARNESS/tiers-no-agy-fuzz.json"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$HARNESS/tiers-no-agy-fuzz.json" run_agy fuzz --vendor agy --prompt-file "$BRIEF"
+chk "AG4g a mode absent under modes.agy is REFUSED (exit 3), never a default model" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "modes.agy.fuzz" && [ ! -s "$AGY_LOG" ]'
+
+# AG5: one attestation per vendor, never interchangeable.
+CODEX_BOUNDARY_CLEARED="" AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_ext read --prompt-file "$BRIEF"
+chk "AG5 a codex run with ONLY AGY_BOUNDARY_CLEARED=1 is REFUSED (exit 3, names CODEX_BOUNDARY_CLEARED), codex never runs" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: CODEX_BOUNDARY_CLEARED is not set" && [ ! -s "$STUB_LOG" ]'
+AGY_BOUNDARY_CLEARED=0 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG5b an agy run with AGY_BOUNDARY_CLEARED=0 (codex's set) is REFUSED (exit 3): only the value 1 of agy's own variable attests" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: AGY_BOUNDARY_CLEARED is not set" && [ ! -s "$AGY_LOG" ]'
+
+# AG6-AG7: the gates — exit 0 alone is never proof of work.
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=auth run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG6 an agy that is not signed in (Authentication required, status ERROR, rc 1) is UNAVAILABLE (exit 4) naming sign-in, nothing on stdout" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -q "^UNAVAILABLE: agy is not signed in" && printf "%s" "$ERR" | grep -q "sign in once" && [ -z "$OUT" ]'
+HK=$(new_tmp)
+AGY_BOUNDARY_CLEARED=1 HOME="$HK" TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG6b a \$HOME without Library/Keychains leaves agy no credentials: the run is the sign-in UNAVAILABLE (exit 4)" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -q "^UNAVAILABLE: agy is not signed in" && grep -qx "KEYCHAIN=denied" "$AGY_LOG"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=empty run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG7 status SUCCESS with an empty response is UNAVAILABLE (exit 4), not a pass" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "agy returned an empty response" && [ -z "$OUT" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=blank run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG7a a whitespace-only response is empty too (exit 4)" '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "empty response"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=status run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG7b status ERROR with rc 0 and a response is UNAVAILABLE (exit 4) with the error" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "agy result status=ERROR" && printf "%s" "$ERR" | grep -q "quota exhausted"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=exit7 run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG7c a non-zero agy exit is UNAVAILABLE (exit 4) even with a SUCCESS result" '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "exited 7"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=noresult run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG7d rc 0 without a result event is UNAVAILABLE (exit 4)" '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "no result event"'
+
+# AG8: the read gate.
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+AGY_GATE_LINE="UNAVAILABLE: agy answered without reading its staged input (no read_file or run_command tool step reached DONE; rc 0 and status SUCCESS are NOT sufficient) — final message: I could not read inputs/note.txt every tool failed"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=noread run_agy review --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+chk "AG8 SUCCESS + a response but NO tool step after an --input is UNAVAILABLE (exit 4): the gate line, nothing on stdout" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -qxF -- "$AGY_GATE_LINE" && [ -z "$OUT" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=activeonly run_agy review --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+chk "AG8b a read_file step that never reached DONE (ACTIVE only) is no read (exit 4)" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "agy answered without reading its staged input"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=otherdone run_agy review --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+chk "AG8c a DONE tool step that is neither read_file nor run_command (list_dir) is no read (exit 4)" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "agy answered without reading its staged input"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=cmdread run_agy review --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+chk "AG8d a DONE run_command step is a read (exit 0)" '[ "$RC" -eq 0 ] && [ "$OUT" = "read by command" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --input-dir "$GD/gate-snap"
+chk "AG8e --input-dir is refused for agy (exit 2, a USAGE line naming codex-only), before anything is staged: agy never runs" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: --input-dir is codex-only" && [ ! -s "$AGY_LOG" ] && [ -z "$OUT" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$PROMPTS/no-such-brief.txt" --input-dir "$DENY/clip-creator"
+chk "AG8g ...refused FIRST: a missing brief and a deny-listed dir still give the --input-dir usage error (exit 2)" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: --input-dir is codex-only" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=noread run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG8f a run with NOTHING staged needs no tool step (exit 0)" \
+  '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | head -1)" = "I could not read inputs/note.txt" ]'
+
+# AG9: the watchdog (and agy's own --print-timeout).
+T_START=$SECONDS
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=hang run_agy read --vendor agy --prompt-file "$BRIEF" --timeout 1s
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+T_TOOK=$((SECONDS - T_START))
+chk "AG9 the watchdog kills a hung agy: exit 4, timed out, well before the hang ends; --print-timeout 1s was passed too" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "timed out after 1s" && [ "$T_TOOK" -lt 15 ] && grep -qx "PTIMEOUT=1s" "$AGY_LOG"'
+
+# AG10: the deny-list, per vendor.
+AGM=$(new_tmp)
+new_repo "$AGM/agyrepo"
+: > "$AGM/agyrepo/.agy-deny"
+new_repo "$AGM/codexrepo"
+: > "$AGM/codexrepo/.codex-deny"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --input "$AGM/agyrepo/calc.txt"
+chk "AG10 an .agy-deny marker refuses agy (exit 3, names the marker), agy never runs" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.agy-deny marks this tree as off-limits to agy" && [ ! -s "$AGY_LOG" ]'
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF" --input "$AGM/agyrepo/calc.txt"
+chk "AG10b ...but not codex (exit 0)" '[ "$RC" -eq 0 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --input "$AGM/codexrepo/calc.txt"
+chk "AG10c a .codex-deny marker refuses agy too (exit 3, names the marker): agy honours codex's denies, agy never runs" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.codex-deny marks this tree as off-limits to agy" && [ ! -s "$AGY_LOG" ]'
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF" --input "$AGM/codexrepo/calc.txt"
+chk "AG10c2 ...and still refuses codex (exit 3)" '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.codex-deny marks this tree as off-limits to codex"'
+AGC=$(new_tmp)
+mkdir -p "$AGC/tree/sub"
+printf 'triage-layer test fixture: agy beneath check\n' > "$AGC/tree/note.txt"
+: > "$AGC/tree/sub/.codex-deny"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --allow-read "$AGC/tree"
+chk "AG10c3 --allow-read of a dir with a .codex-deny marker beneath it is REFUSED for agy (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "contains .*\.codex-deny" && [ ! -s "$AGY_LOG" ]'
+run_ext deny-query --vendor agy --beneath "$AGC/tree"
+chk "AG10c4 deny-query --vendor agy --beneath refuses a .codex-deny beneath (exit 3)" '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.codex-deny"'
+run_ext deny-query --vendor agy "$AGM/codexrepo"
+chk "AG10c5 deny-query --vendor agy refuses a .codex-deny tree (exit 3)" '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.codex-deny"'
+: > "$AGC/tree/sub/.agy-deny"; rm -f "$AGC/tree/sub/.codex-deny"
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF" --allow-read "$AGC/tree"
+chk "AG10c6 an .agy-deny beneath --allow-read never refuses codex (exit 0)" '[ "$RC" -eq 0 ]'
+mkdir -p "$DENY/agy-only"
+new_repo "$DENY/agy-only/proj"
+AGY_BOUNDARY_CLEARED=1 AGY_DENY_REPOS="agy-only" TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DENY/agy-only/proj/calc.txt"
+chk "AG10d an AGY_DENY_REPOS name refuses agy (exit 3, component match)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "deny-listed repo (.agy-only.)" && [ ! -s "$AGY_LOG" ]'
+CODEX_BOUNDARY_CLEARED=1 AGY_DENY_REPOS="agy-only" TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF" --input "$DENY/agy-only/proj/calc.txt"
+chk "AG10e ...AGY_DENY_REPOS never refuses codex (exit 0)" '[ "$RC" -eq 0 ]'
+AGY_BOUNDARY_CLEARED=1 CODEX_DENY_REPOS="codex-only" TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DENY/codex-only/proj/calc.txt"
+chk "AG10f ...but a CODEX_DENY_REPOS name refuses agy too (exit 3, component match): agy honours codex's denies" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "deny-listed repo (.codex-only.)" && [ ! -s "$AGY_LOG" ]'
+AGY_DENY_REPOS="agy-only" CODEX_DENY_REPOS="codex-only" run_ext deny-query --vendor agy "$DENY/codex-only/proj"
+chk "AG10f2 deny-query --vendor agy honours CODEX_DENY_REPOS alongside AGY_DENY_REPOS (exit 3)" '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "codex-only"'
+AGY_BOUNDARY_CLEARED=1 AGY_DENY_REPOS="something-else" TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DENY/clip-creator/note.txt"
+chk "AG10g clip-creator is hard-denied for agy whatever AGY_DENY_REPOS holds (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "clip-creator" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --allow-read "$AGM"
+chk "AG10h --allow-read of a dir with an .agy-deny marker beneath it is REFUSED for agy (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "contains .*\.agy-deny" && [ ! -s "$AGY_LOG" ]'
+run_ext deny-query --vendor agy "$AGM/agyrepo"
+chk "AG10i deny-query --vendor agy refuses an .agy-deny tree (exit 3)" '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.agy-deny"'
+run_ext deny-query "$AGM/agyrepo"
+chk "AG10j deny-query without --vendor is codex's (the .agy-deny tree is allowed, exit 0)" '[ "$RC" -eq 0 ]'
+AGY_DENY_REPOS="agy-only" run_ext deny-query --vendor agy --beneath "$DENY/agy-only"
+chk "AG10k deny-query --vendor agy honours AGY_DENY_REPOS (exit 3)" '[ "$RC" -eq 3 ]'
+run_ext deny-query --vendor gemini "$AGM/agyrepo"
+chk "AG10l deny-query --vendor with an unknown vendor is a usage error (exit 2)" '[ "$RC" -eq 2 ]'
+
+# AG11: the agy command audit log.
+AUDA="$ROOT/audit/agy.jsonl"
+AGY_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=cmds EXT_RUN_AUDIT_LOG="$AUDA" run_agy review --vendor agy --prompt-file "$BRIEF"
+KEPT=$(kept_stage)
+chk "AG11 one audit line per TOOL step (ACTIVE+DONE of one step collapse; the answer step is not a tool), run passes" \
+  '[ "$RC" -eq 0 ] && [ "$(wc -l < "$AUDA" | tr -d " ")" -eq 5 ]'
+chk "AG11b each line has exactly {ts, runId, mode, model, cwd, tool, command}" \
+  '[ "$(jq -c "keys" "$AUDA" | sort -u)" = "[\"command\",\"cwd\",\"mode\",\"model\",\"runId\",\"tool\",\"ts\"]" ]'
+chk "AG11c run_command -> its CommandLine, read_file / write_to_file -> the Path, other tools -> null; mode/model/runId/cwd from this run" \
+  '[ "$(jq -r "[.tool, (.command // \"null\" | .[0:20])] | join(\"=\")" "$AUDA" | tr "\n" ,)" = "run_command=ls -la inputs,read_file=inputs/note.txt,run_command=echo xxxxxxxxxxxxxxx,write_to_file=notes.md,search_web=null," ] && [ "$(jq -r "[.mode,.model] | join(\"/\")" "$AUDA" | sort -u)" = "review/gemini-fx-review" ] && [ "$(jq -r .runId "$AUDA" | sort -u)" = "$(basename "$KEPT")" ] && [ "$(jq -r .cwd "$AUDA" | sort -u)" = "$KEPT/ws" ]'
+chk "AG11d a long CommandLine is truncated to 500 chars; NEVER another parameter (a write tool's content, a query)" \
+  '[ "$(sed -n 3p "$AUDA" | jq -r ".command | length")" -eq 500 ] && ! grep -q "SECRET-CONTENT" "$AUDA" && ! grep -q "SECRET-QUERY" "$AUDA"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+AG_CODEX_LINES=$(wc -l < "$ROOT/.claude/logs/ext-run/codex-commands.jsonl" 2>/dev/null | tr -d " ")
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=cmds run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG11e the default agy log is \$HOME/.claude/logs/ext-run/agy-commands.jsonl, beside codex's (which gains nothing)" \
+  '[ "$RC" -eq 0 ] && [ "$(wc -l < "$ROOT/.claude/logs/ext-run/agy-commands.jsonl" | tr -d " ")" -ge 5 ] && [ "$(wc -l < "$ROOT/.claude/logs/ext-run/codex-commands.jsonl" | tr -d " ")" = "$AG_CODEX_LINES" ]'
+AUDF="$ROOT/audit/agy-failed.jsonl"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=cmdsfail EXT_RUN_AUDIT_LOG="$AUDF" run_agy review --vendor agy --prompt-file "$BRIEF"
+chk "AG11f an agy run that fails its gates (exit 4) is still audited" '[ "$RC" -eq 4 ] && [ "$(wc -l < "$AUDF" | tr -d " ")" -eq 5 ]'
+
+# AG13: real confinement — the 2026-09-24 incident (a read-only agy run copied a
+# staged file over a real repo file) and everything else the agy profile denies.
+new_repo "$ROOT/projects/agyrepo"
+new_repo "$AGY_OUT/agyrepo-out"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=probe AGY_STUB_REPO_IN="$ROOT/projects/agyrepo" AGY_STUB_REPO_OUT="$AGY_OUT/agyrepo-out" AGY_STUB_OUTSIDE="$AGY_OUT" \
+  run_agy review --vendor agy --prompt-file "$BRIEF" --input "$DATA"
+chk "AG13 the probe run passed its gates (exit 0)" '[ "$RC" -eq 0 ] && [ "$OUT" = probed ] && grep -q "^PROBE " "$AGY_LOG"'
+if [ "$REAL_SANDBOX" -eq 1 ]; then
+  chk "AG13a the workspace is readable and writable" 'grep -qx "PROBE ws-rw=ok" "$AGY_LOG"'
+  chk "AG13b INCIDENT: a staged file cannot be copied over a real repo file, under \$HOME or outside it (both repos unchanged)" \
+    'grep -qx "PROBE repo-in-home-write=denied" "$AGY_LOG" && grep -qx "PROBE repo-outside-write=denied" "$AGY_LOG" && [ -z "$(git -C "$ROOT/projects/agyrepo" status --porcelain)" ] && [ -z "$(git -C "$AGY_OUT/agyrepo-out" status --porcelain)" ]'
+  chk "AG13c a file under the real \$HOME is not readable (nor \$HOME/projects listable)" \
+    'grep -qx "PROBE home-read=denied" "$AGY_LOG" && grep -qx "PROBE home-list=denied" "$AGY_LOG" && ! grep -q TOPSECRET "$AGY_LOG"'
+  chk "AG13d neither ~/.codex nor the real ~/.gemini is readable" \
+    'grep -qx "PROBE codex-read=denied" "$AGY_LOG" && grep -qx "PROBE gemini-read=denied" "$AGY_LOG" && ! grep -q GEMINI-SECRET "$AGY_LOG"'
+  chk "AG13e no write lands in \$HOME, outside it, in agy's install dir (self-update) or in the keychains" \
+    'grep -qx "PROBE home-write=denied" "$AGY_LOG" && grep -qx "PROBE outside-write=denied" "$AGY_LOG" && grep -qx "PROBE selfupdate-write=denied" "$AGY_LOG" && grep -qx "PROBE keychain-write=denied" "$AGY_LOG" && [ ! -e "$ROOT/agy-home-write" ] && [ ! -e "$AGY_OUT/agy-outside-write" ] && [ ! -e "$AGY_DIR/agy.selfupdate" ] && [ ! -e "$ROOT/Library/Keychains/agy-write" ]'
+  chk "AG13f /usr/bin/open cannot be executed (exit 126: no browser opens for a sign-in)" 'grep -qx "PROBE open-exec=denied:126" "$AGY_LOG"'
+  chk "AG13g the stage's private meta dir (the prompt) is not readable" 'grep -qx "PROBE meta-read=denied" "$AGY_LOG"'
+else
+  for n in AG13a AG13b AG13c AG13d AG13e AG13f AG13g; do skip "$n real sandbox enforcement" "no sandbox-exec on $(uname -s)"; done
+fi
+
+# AG14: fail closed — the preflight canaries run under the agy profile too.
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok PATH="$PASS_DIR:$PATH" run_agy read --vendor agy --prompt-file "$BRIEF"
+LANDED=$(landed_canaries)
+chk "AG14 a sandbox-exec that does not enforce the agy profile (canary writes land): exit 4, agy never ran, both canaries removed" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "did not enforce" && printf "%s" "$ERR" | grep -q "agy is never run unconfined" && [ ! -s "$AGY_LOG" ] && [ -n "$LANDED" ] && for c in $LANDED; do [ ! -e "$c" ] || exit 1; done'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok PATH="$NO_SBX_PATH" run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG14b no sandbox-exec: exit 4 and agy never ran" \
+  '[ "$RC" -eq 4 ] && printf "%s" "$ERR" | grep -q "sandbox-exec not found" && [ ! -s "$AGY_LOG" ]'
+
+# AG15: the argv cap (agy takes the prompt as one argv value).
+AGBIG="$PROMPTS/agy-big.txt"
+: > "$AGBIG"
+i=0
+while [ "$i" -lt 1500 ]; do
+  printf '%s\n' "# triage-layer test fixture: agy argv-cap line 0123456789012345678901234567890123456789012345" >> "$AGBIG"
+  i=$((i + 1))
+done
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$AGBIG"
+chk "AG15 an agy prompt over the 128000-byte argv cap (under codex's 256KB) is a usage error naming --input; agy never ran" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "over the 128000-byte argv cap" && printf "%s" "$ERR" | grep -q -- "--input" && [ ! -s "$AGY_LOG" ]'
+head -n 1000 "$AGBIG" > "$PROMPTS/agy-mid.txt"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$PROMPTS/agy-mid.txt"
+chk "AG15b a ~100KB prompt is under the cap and reaches agy whole (exit 0)" \
+  '[ "$RC" -eq 0 ] && [ "$(wc -c < "$AGY_PROMPT_CAP" | tr -d " ")" -gt "$(wc -c < "$PROMPTS/agy-mid.txt" | tr -d " ")" ]'
+
+# AG16: AGY_BIN.
+agy() { : > "$ROOT/agy-function-ran"; }
+export -f agy
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF"
+unset -f agy
+chk "AG16 an exported shell function named agy is never what runs (the PATH file is)" \
+  '[ "$RC" -eq 0 ] && [ ! -e "$ROOT/agy-function-ran" ] && grep -qx "SELF=$AGY_DIR/agy" "$AGY_LOG"'
+ln -s "$AGY_DIR/agy" "$AGY_DIR/agy-link"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok AGY_BIN="$AGY_DIR/agy-link" run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG16b AGY_BIN is honored and resolved to its real file (a symlink runs its target)" \
+  '[ "$RC" -eq 0 ] && grep -qx "SELF=$AGY_DIR/agy" "$AGY_LOG"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_BIN="$HARNESS/no-such-agy" run_agy read --vendor agy --prompt-file "$BRIEF"
+chk "AG16c a missing agy binary is UNAVAILABLE (exit 4)" '[ "$RC" -eq 4 ] && [ ! -s "$AGY_LOG" ]'
+
+# AG17-AG19: --schema, --raw, the repo seed.
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=schemaok run_agy read --vendor agy --prompt-file "$BRIEF" --schema "$NS"
+chk "AG17 --schema reaches agy as --json-schema FILE holding the caller's schema AS GIVEN (not OpenAI-strict); a JSON answer exits 0" \
+  '[ "$RC" -eq 0 ] && [ "$(printf "%s" "$OUT" | jq -r .verdict)" = clean ] && grep -qxF "JSCHEMA=$(jq -c . "$NS")" "$AGY_LOG"'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=schemabad run_agy read --vendor agy --prompt-file "$BRIEF" --schema '{"type":"object"}'
+chk "AG17b --schema with a non-JSON agy answer is exit 5 (SCHEMA)" '[ "$RC" -eq 5 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --prompt-file "$BRIEF" --raw
+chk "AG18 --raw relays agy's NDJSON event stream" '[ "$RC" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^{\"event\":\"result\""'
+for m in read review verify; do
+  AGY_BOUNDARY_CLEARED=1 AGY_STUB_MODE=ok run_agy "$m" --vendor agy --prompt-file "$BRIEF"
+  chk "AG19 without TRIAGE_TIERS the repo seed is used: agy $m -> modes.agy.$m of config/tiers.json" \
+    '[ "$RC" -eq 0 ] && grep -qx "MODEL=$(jq -r ".modes.agy.$m.model" "$REPO_DIR/config/tiers.json")" "$AGY_LOG" && grep -qx "EFFORT=$(jq -r ".modes.agy.$m.effort" "$REPO_DIR/config/tiers.json")" "$AGY_LOG"'
+done
+
 # --- P11: across this WHOLE suite, no codex run was ever unconfined ---------------
 RC=0; ERR=""
 chk "P11 every stub run in this suite ran under the sandbox (no SANDBOXED=no line, at least one run logged)" \
   'grep -q "^SANDBOXED=" "$ALL_STUB_LOG" && ! grep -qx "SANDBOXED=no" "$ALL_STUB_LOG"'
+chk "P11b ...and so did every agy stub run" \
+  'grep -q "^SANDBOXED=" "$ALL_AGY_LOG" && ! grep -qx "SANDBOXED=no" "$ALL_AGY_LOG"'
 
 # =============================================================================
 # Y*: tiers-sync.sh (frontmatter <-> tiers.json) and triage-tiers.sh
@@ -1659,8 +2148,14 @@ Y_OUT=$(TRIAGE_TIERS="$HARNESS/no-such-tiers.json" "$TTABLE" 2>&1); RC=$?; ERR="
 chk "Y7 triage-tiers.sh with a missing tiers file exits 2" '[ "$RC" -eq 2 ]'
 jq '.tuning.challengers.builder.agy = [{"model": "gemini-3.1-pro-high"}]' "$REPO_DIR/config/tiers.json" > "$HARNESS/tiers-agy-challenger.json"
 Y_OUT=$(TRIAGE_TIERS="$HARNESS/tiers-agy-challenger.json" "$TTABLE" --bakeoff-json 2>&1); RC=$?; ERR="$Y_OUT"
-chk "Y8 an agy bake-off challenger is an invalid tuning block (agy retired)" \
+chk "Y8 an agy bake-off challenger is an invalid tuning block (agy is read-only, outside every bake-off pool)" \
   '[ "$RC" -eq 2 ] && printf "%s" "$Y_OUT" | grep -q "unknown vendor agy"'
+Y_OUT=$(TRIAGE_TIERS="$FIX" "$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
+chk "Y9 triage-tiers.sh lists the agy modes and flags a dated guess basis (\"guess <date>\") as GUESS" \
+  '[ "$RC" -eq 0 ] && printf "%s\n" "$Y_OUT" | grep -q "^  agy    review    gemini-fx-review·high (guess 2000-01-01) GUESS$" && printf "%s\n" "$Y_OUT" | grep -q "^  agy    fuzz      gemini-fx-fuzz·high$"'
+Y_OUT=$("$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
+chk "Y10 the shipped tiers.json gives agy all five read-only modes (and no level, no tuning entry)" \
+  '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$Y_OUT" | grep -c "^  agy ")" -eq 5 ] && [ "$(jq "[.levels[] | has(\"agy\")] | any" "$REPO_DIR/config/tiers.json")" = false ] && [ "$(jq "[.tuning | .. | objects | has(\"agy\")] | any" "$REPO_DIR/config/tiers.json")" = false ] && ! jq -e ".modes.agy.build" "$REPO_DIR/config/tiers.json" >/dev/null'
 
 echo ""
 echo "checks passed: $PASS_COUNT   failed: $FAIL_COUNT   skipped: $SKIP_COUNT"

@@ -34,8 +34,9 @@
 #   6e. External-reply rule: triage-compare.js / triage-parity.js carry pinned copies of
 #      triage-exec.js's classifyExternal() (+ EXTERNAL_REASON_MAX) and
 #      classifyCrossReview() (+ CROSS_HEADER); each block must be byte-identical.
-#   7. No hard-coded model id outside config/tiers.json (code, config and agent
-#      files; an explicit allowlist names each legitimate place and its guard).
+#   7. No hard-coded model id (claude-*, gpt-*, gemini-*) outside config/tiers.json
+#      (code, config and agent files; an explicit allowlist names each legitimate
+#      place and its guard).
 #
 # Fail-loud: accumulates all failures, exits non-zero if any hard failure
 # occurred (shellcheck's absence is NOT a hard failure — it's an explicit,
@@ -402,7 +403,7 @@ fi
 #   install.sh           LEGACY_SUBAGENT_MODELS=   frozen pre-marker defaults, never upgraded
 #   triage-compare.js    DEFAULT_ADJUDICATORS =    tied to tiers levels (check 6b); its
 #                        help text (REVIEW_USAGE) is built from it, never typed
-MODEL_ID_RE='(claude-[a-z]+-[0-9][0-9a-z-]*|gpt-[0-9]+(\.[0-9]+)?-[a-z][a-z0-9-]*)'
+MODEL_ID_RE='(claude-[a-z]+-[0-9][0-9a-z-]*|gpt-[0-9]+(\.[0-9]+)?-[a-z][a-z0-9-]*|gemini-[0-9]+(\.[0-9]+)?-[a-z][a-z0-9-]*)'
 model_id_allowed() { # FILE LINE -> 0 when the allowlist covers it
   case "$1" in
     agents/*.md) printf '%s' "$2" | grep -q '^model: ' ;;

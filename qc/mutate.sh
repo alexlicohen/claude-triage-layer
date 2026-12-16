@@ -216,7 +216,16 @@ fi
 # Wave 29: 408-409 cover triage-exec's string-args diagnosis (a string plan gets the
 # generic message; the invalid-JSON diagnosis loses its length and tail); 410-411
 # ext-run's web search setting (off flag dropped outside verify; off flag in verify too).
-ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411"
+# Wave 30 (agy re-added, read-only modes): 412-440 cover ext-run's agy guards — build refused
+# up front (412), agy models/efforts (413 vendor_model_ok, 414 effort suffix, 440 efforts), the
+# per-vendor attestation (415 codex never clears agy, 416 agy's own read, 417 agy never clears
+# codex), the per-vendor deny-list (418 AGY_DENY_REPOS, 419 clip-creator, 420/421 .agy-deny at and
+# beneath a path, 422 deny-query --vendor), the agy profile and run (423 no ~/.codex, 424 keychains
+# read-only, 425 no /usr/bin/open, 426 isolated HOME, 427 sandbox-exec, 439 the preflight), its
+# gates (428 sign-in, 429 status, 430 empty response, 431 rc, 432 no result, 433-435 the read gate),
+# its audit log (436 written, 437 no tool parameter but CommandLine/Path) and the argv cap (438).
+# 441: lint check 7 catches a hard-coded gemini-* id.
+ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 412 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447"
 RUN_IDS="$ALL_IDS"
 if [ -n "$ONLY" ]; then
   RUN_IDS="$ONLY"
@@ -516,6 +525,7 @@ mut_file() {
     401|402|403|404|405|406|407) echo "scripts/ext-run.sh" ;;
     408|409) echo "workflows/triage-exec.js" ;;
     410|411) echo "scripts/ext-run.sh" ;;
+    412|413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|441|442|443|444|445|446|447) echo "scripts/ext-run.sh" ;;
     *) echo "" ;;
   esac
 }
@@ -909,6 +919,42 @@ mut_desc() {
     409) echo "triage-exec.js: the invalid-JSON diagnosis drops the string's length and tail" ;;
     410) echo "ext-run.sh: codex_invoke drops -c web_search=\"disabled\" outside verify (codex's web tool back at its default)" ;;
     411) echo "ext-run.sh: codex_invoke passes -c web_search=\"disabled\" in verify too (verify loses live search)" ;;
+    412) echo 'ext-run.sh: build --vendor agy is no longer refused up front (agy reaches tiers/staging for a write mode)' ;;
+    413) echo 'ext-run.sh: vendor_model_ok lets agy run any vendor'\''s model (gpt-*/codex-* accepted for agy)' ;;
+    414) echo 'ext-run.sh: an effort-suffixed agy slug (gemini-x-high) is accepted (the effort becomes ambiguous)' ;;
+    415) echo 'ext-run.sh: an agy run keeps the codex attestation'\''s BOUNDARY_OK (CODEX_BOUNDARY_CLEARED=1 clears agy)' ;;
+    416) echo 'ext-run.sh: AGY_BOUNDARY_CLEARED no longer attests (every agy run is refused)' ;;
+    417) echo 'ext-run.sh: AGY_BOUNDARY_CLEARED=1 also clears a codex run' ;;
+    418) echo 'ext-run.sh: agy'\''s deny names drop AGY_DENY_REPOS (only the hard list and CODEX_DENY_REPOS)' ;;
+    419) echo 'ext-run.sh: clip-creator is not hard-denied for agy (only AGY_DENY_REPOS)' ;;
+    420) echo 'ext-run.sh: deny_check_path looks for .codex-deny only, whatever the vendor (.agy-deny no longer refuses agy)' ;;
+    421) echo 'ext-run.sh: deny_beneath_check looks for .codex-deny whatever the vendor (an .agy-deny beneath --allow-read/--input-dir passes for agy)' ;;
+    422) echo 'ext-run.sh: deny-query ignores --vendor (always codex'\''s rules)' ;;
+    423) echo 'ext-run.sh: the agy profile keeps codex'\''s home path (~/.codex readable and writable, the keychains not)' ;;
+    424) echo 'ext-run.sh: the agy profile lets agy write its keychains path too' ;;
+    425) echo 'ext-run.sh: the agy profile no longer denies exec of /usr/bin/open (a sign-in opens a browser)' ;;
+    426) echo 'ext-run.sh: agy runs with the real HOME (its isolated HOME with only Library/Keychains is dropped)' ;;
+    427) echo 'ext-run.sh: agy runs WITHOUT sandbox-exec (--dangerously-skip-permissions with no OS confinement)' ;;
+    428) echo 'ext-run.sh: the agy sign-in gate is dropped (a not-signed-in run reads as a generic exit 1)' ;;
+    429) echo 'ext-run.sh: the agy result status is not checked (status ERROR with rc 0 passes)' ;;
+    430) echo 'ext-run.sh: the agy empty-response gate is dropped (status SUCCESS with an empty response passes)' ;;
+    431) echo 'ext-run.sh: a non-zero agy exit is ignored' ;;
+    432) echo 'ext-run.sh: an agy run without a result event is not caught as such' ;;
+    433) echo 'ext-run.sh: the agy read gate counts a tool step that never reached DONE' ;;
+    434) echo 'ext-run.sh: the agy read gate counts ANY DONE tool step as a read (list_dir, a web search)' ;;
+    435) echo 'ext-run.sh: the agy read gate never fails (an agy run with staged input that read nothing passes)' ;;
+    436) echo 'ext-run.sh: agy runs are not audited' ;;
+    437) echo 'ext-run.sh: the agy audit line records every tool parameter (a write tool'\''s content, a query)' ;;
+    438) echo 'ext-run.sh: no argv cap on the agy prompt (a prompt over 128000 bytes is spawned)' ;;
+    439) echo 'ext-run.sh: the sandbox preflight is skipped for agy (a non-enforcing sandbox-exec runs agy unconfined)' ;;
+    440) echo 'ext-run.sh: agy accepts codex'\''s efforts (minimal, max)' ;;
+    441) echo 'ext-run.sh: a hard-coded gemini model id (lint check 7'\''s gemini-* pattern)' ;;
+    442) echo 'ext-run.sh: agy'\''s deny names drop CODEX_DENY_REPOS (a codex-denied repo name reaches agy)' ;;
+    443) echo 'ext-run.sh: agy'\''s deny markers drop .codex-deny (a .codex-deny tree reaches agy)' ;;
+    444) echo 'ext-run.sh: codex honours .agy-deny too (codex behaviour changes)' ;;
+    445) echo 'ext-run.sh: codex reads AGY_DENY_REPOS too (codex behaviour changes)' ;;
+    446) echo 'ext-run.sh: agy takes --input-dir again (a review snapshot of an .agy-deny tree reaches agy)' ;;
+    447) echo 'ext-run.sh: the unified-login marker is never mirrored into agy'\''s HOME (a migrated sign-in finds no credentials)' ;;
     *) echo "" ;;
   esac
 }
@@ -966,6 +1012,8 @@ mut_suite() {
     401|402|403|404|405|406|407) echo "extrun" ;;
     408|409) echo "scenarios" ;;
     410|411) echo "extrun" ;;
+    412|413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|442|443|444|445|446|447) echo "extrun" ;;
+    441) echo "lint" ;;
     296|297|298|299|300|301|302|304) echo "roundtrip" ;;
     306|307|308|309|310|311|312|313|314|315|316|317|318|319|320) echo "stagewt" ;;
     321|322|323|324|325|326|327|328) echo "scenarios" ;;
@@ -1824,7 +1872,13 @@ MUT136
     144)
       mut_delete_block "$target" '    END { if (infm) exit 3 }' 1
       ;;
-    145|146)
+    145)
+      # install.sh is_ignored reads its entries through a process substitution
+      # (SC2337: no grep -q at the end of a pipefail pipe), so its anchor differs from drift.sh's.
+      printf '  grep -qxF "$1" < <(grep -vE '"'"'^\\s*#|^\\s*$'"'"' "$DRIFTIGNORE") # MUTATED: entries not normalized\n' > "$rep"
+      mut_replace_block "$target" "  grep -qxF \"\$1\" < <(tr -d '\\r' < \"\$DRIFTIGNORE\"" 2 "$rep"
+      ;;
+    146)
       printf '  grep -vE '"'"'^\\s*#|^\\s*$'"'"' "$DRIFTIGNORE" | grep -qxF "$1" # MUTATED: entries not normalized\n' > "$rep"
       mut_replace_block "$target" "  tr -d '\\r' < \"\$DRIFTIGNORE\"" 2 "$rep"
       ;;
@@ -3281,10 +3335,10 @@ MUT331
     332)
       # parity-report.sh: void takes no ledger lock (a concurrent ingest can interleave)
       cat > "$rep" <<'MUT332'
-  printf '%s' "$REASON" | LC_ALL=C grep -q '[[:cntrl:]]' && usage "--reason must be one line of plain text"
+  LC_ALL=C grep -q '[[:cntrl:]]' <<< "$REASON" && usage "--reason must be one line of plain text"
   : # MUTATED: void takes no ledger lock
 MUT332
-      mut_replace_block "$target" '  printf '\''%s'\'' "$REASON" | LC_ALL=C grep -q '\''[[:cntrl:]]'\'' && usage' 2 "$rep"
+      mut_replace_block "$target" '  LC_ALL=C grep -q '\''[[:cntrl:]]'\'' <<< "$REASON" && usage' 2 "$rep"
       ;;
     333)
       # parity-report.sh: void accepts a run id that is not in the ledger
@@ -3798,6 +3852,259 @@ MUT410
 MUT411
       mut_replace_block "$target" "    set -- \"\$@\" -c 'web_search=\"live\"'" 1 "$rep"
       ;;
+    412)
+      # ext-run.sh: build --vendor agy is no longer refused up front (agy reaches tiers/staging for a write mode)
+      cat > "$rep" <<'MUT412'
+if false; then # MUTATED: agy build not refused
+MUT412
+      mut_replace_block "$target" 'if [ "$VENDOR" = agy ] && mode_writes "$MODE"; then' 1 "$rep"
+      ;;
+    413)
+      # ext-run.sh: vendor_model_ok lets agy run any vendor's model (gpt-*/codex-* accepted for agy)
+      cat > "$rep" <<'MUT413'
+      case "$1" in gemini-*|gpt-*|codex-*) return 0 ;; esac ;; # MUTATED: agy accepts any vendor model
+MUT413
+      mut_replace_block "$target" '      case "$1" in gemini-*) return 0 ;; esac ;;' 1 "$rep"
+      ;;
+    414)
+      # ext-run.sh: an effort-suffixed agy slug (gemini-x-high) is accepted (the effort becomes ambiguous)
+      cat > "$rep" <<'MUT414'
+if false; then # MUTATED: effort-suffixed agy slug accepted
+MUT414
+      mut_replace_block "$target" 'if [ "$VENDOR" = agy ] && agy_effort_suffixed "$MODEL"; then' 1 "$rep"
+      ;;
+    415)
+      # ext-run.sh: an agy run keeps the codex attestation's BOUNDARY_OK (CODEX_BOUNDARY_CLEARED=1 clears agy)
+      cat > "$rep" <<'MUT415'
+  : # MUTATED: a codex attestation clears agy
+MUT415
+      mut_replace_block "$target" '  BOUNDARY_OK=0' 1 "$rep"
+      ;;
+    416)
+      # ext-run.sh: AGY_BOUNDARY_CLEARED no longer attests (every agy run is refused)
+      cat > "$rep" <<'MUT416'
+  : # MUTATED: AGY name dropped
+MUT416
+      mut_replace_block "$target" '  [ "${AGY_BOUNDARY_CLEARED:-}" = "1" ] && BOUNDARY_OK=1' 1 "$rep"
+      ;;
+    417)
+      # ext-run.sh: AGY_BOUNDARY_CLEARED=1 also clears a codex run
+      cat > "$rep" <<'MUT417'
+{ [ "${CODEX_BOUNDARY_CLEARED:-}" = "1" ] || [ "${AGY_BOUNDARY_CLEARED:-}" = "1" ]; } && BOUNDARY_OK=1 # MUTATED: an agy attestation clears codex
+MUT417
+      mut_replace_block "$target" '[ "${CODEX_BOUNDARY_CLEARED:-}" = "1" ] && BOUNDARY_OK=1' 1 "$rep"
+      ;;
+    418)
+      # ext-run.sh: agy's deny names drop AGY_DENY_REPOS (only the hard list and CODEX_DENY_REPOS)
+      cat > "$rep" <<'MUT418'
+    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS" ;; # MUTATED: agy reads codex deny names
+MUT418
+      mut_replace_block "$target" '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' 1 "$rep"
+      ;;
+    419)
+      # ext-run.sh: clip-creator is not hard-denied for agy (only AGY_DENY_REPOS)
+      cat > "$rep" <<'MUT419'
+    agy) echo "$CODEX_DENY_REPOS $AGY_DENY_REPOS" ;; # MUTATED: clip-creator not denied for agy
+MUT419
+      mut_replace_block "$target" '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' 1 "$rep"
+      ;;
+    420)
+      # ext-run.sh: deny_check_path looks for .codex-deny whatever the vendor (.agy-deny no longer refuses agy)
+      cat > "$rep" <<'MUT420'
+  markers=".codex-deny" # MUTATED: one marker for every vendor
+MUT420
+      mut_replace_block "$target" '  markers=$(deny_markers)' 1 "$rep"
+      ;;
+    421)
+      # ext-run.sh: deny_beneath_check looks for .codex-deny whatever the vendor (an .agy-deny beneath --allow-read/--input-dir passes for agy)
+      cat > "$rep" <<'MUT421'
+    for marker in .codex-deny; do # MUTATED: beneath check codex marker only
+MUT421
+      mut_replace_block "$target" '    for marker in $(deny_markers); do' 1 "$rep"
+      ;;
+    422)
+      # ext-run.sh: deny-query ignores --vendor (always codex's rules)
+      cat > "$rep" <<'MUT422'
+      codex|agy) shift 2 ;; # MUTATED: deny-query ignores --vendor
+MUT422
+      mut_replace_block "$target" '      codex|agy) VENDOR="$2"; shift 2 ;;' 1 "$rep"
+      ;;
+    423)
+      # ext-run.sh: the agy profile keeps codex's home path (~/.codex readable and writable, the keychains not)
+      cat > "$rep" <<'MUT423'
+  : # MUTATED: agy profile keeps ~/.codex
+MUT423
+      mut_replace_block "$target" '  [ "$VENDOR" = agy ] && vendor_home="$AGY_KEYCHAINS"' 1 "$rep"
+      ;;
+    424)
+      # ext-run.sh: the agy profile lets agy write its keychains path too
+      cat > "$rep" <<'MUT424'
+      printf '(allow file-write* (subpath %s) (subpath %s) (subpath %s))\n' "$(sbpl_q "$vendor_home")" "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")" # MUTATED: agy may write the keychains
+MUT424
+      mut_replace_block "$target" '      printf '\''(allow file-write* (subpath %s) (subpath %s))\n'\'' "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")"' 1 "$rep"
+      ;;
+    425)
+      # ext-run.sh: the agy profile no longer denies exec of /usr/bin/open (a sign-in opens a browser)
+      cat > "$rep" <<'MUT425'
+      : # MUTATED: agy may exec /usr/bin/open
+MUT425
+      mut_replace_block "$target" '      printf '\''(deny process-exec (literal "/usr/bin/open"))\n'\''' 1 "$rep"
+      ;;
+    426)
+      # ext-run.sh: agy runs with the real HOME (its isolated HOME with only Library/Keychains is dropped)
+      cat > "$rep" <<'MUT426'
+  ( cd "$RUNDIR_ABS" && export TMPDIR="$CX/tmp" && # MUTATED: agy runs with the real HOME
+MUT426
+      mut_replace_block "$target" '  ( cd "$RUNDIR_ABS" && export HOME="$AGY_HOME" && export TMPDIR="$CX/tmp" &&' 1 "$rep"
+      ;;
+    427)
+      # ext-run.sh: agy runs WITHOUT sandbox-exec (--dangerously-skip-permissions with no OS confinement)
+      cat > "$rep" <<'MUT427'
+    exec "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" & # MUTATED: agy run without sandbox-exec
+MUT427
+      mut_replace_block "$target" '    exec "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
+      ;;
+    428)
+      # ext-run.sh: the agy sign-in gate is dropped (a not-signed-in run reads as a generic exit 1)
+      cat > "$rep" <<'MUT428'
+  if false; then # MUTATED: no sign-in gate
+MUT428
+      mut_replace_block "$target" '  if grep -qi '\''authentication required'\'' "$ERRLOG" 2>/dev/null ||' 2 "$rep"
+      ;;
+    429)
+      # ext-run.sh: the agy result status is not checked (status ERROR with rc 0 passes)
+      cat > "$rep" <<'MUT429'
+  if false; then # MUTATED: agy status not checked
+MUT429
+      mut_replace_block "$target" '  if [ "$status" != SUCCESS ]; then' 1 "$rep"
+      ;;
+    430)
+      # ext-run.sh: the agy empty-response gate is dropped (status SUCCESS with an empty response passes)
+      cat > "$rep" <<'MUT430'
+  if false; then # MUTATED: empty agy response passes
+MUT430
+      mut_replace_block "$target" '  if ! printf '\''%s'\'' "$AGY_RESULT" | jq -e '\''(.response | type) == "string" and (.response | test("\\S"))'\'' >/dev/null 2>&1; then' 1 "$rep"
+      ;;
+    431)
+      # ext-run.sh: a non-zero agy exit is ignored
+      cat > "$rep" <<'MUT431'
+    : # MUTATED: agy exit code ignored
+MUT431
+      mut_replace_block "$target" '    gate_fail "UNAVAILABLE: $AGY_BIN exited $RC — $(agy_detail)" "$E_UNAVAIL"' 1 "$rep"
+      ;;
+    432)
+      # ext-run.sh: an agy run without a result event is not caught as such
+      cat > "$rep" <<'MUT432'
+  if false; then # MUTATED: no result event passes
+MUT432
+      mut_replace_block "$target" '  if [ -z "$AGY_RESULT" ]; then' 1 "$rep"
+      ;;
+    433)
+      # ext-run.sh: the agy read gate counts a tool step that never reached DONE
+      cat > "$rep" <<'MUT433'
+      | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1) # MUTATED: an ACTIVE step counts as a read
+MUT433
+      mut_replace_block "$target" '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
+      ;;
+    434)
+      # ext-run.sh: the agy read gate counts ANY DONE tool step as a read (list_dir, a web search)
+      cat > "$rep" <<'MUT434'
+      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | strings' "$EVENTS" 2>/dev/null | head -1) # MUTATED: any DONE tool is a read
+MUT434
+      mut_replace_block "$target" '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
+      ;;
+    435)
+      # ext-run.sh: the agy read gate never fails (an agy run with staged input that read nothing passes)
+      cat > "$rep" <<'MUT435'
+  if false; then # MUTATED: agy read gate never fails
+MUT435
+      mut_replace_block "$target" '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then' 1 "$rep"
+      ;;
+    436)
+      # ext-run.sh: agy runs are not audited
+      cat > "$rep" <<'MUT436'
+  : # MUTATED: agy runs unaudited
+MUT436
+      mut_replace_block "$target" '  [ "$VENDOR" = agy ] && lines=$(agy_audit_lines "$ts")' 1 "$rep"
+      ;;
+    437)
+      # ext-run.sh: the agy audit line records every tool parameter (a write tool's content, a query)
+      cat > "$rep" <<'MUT437'
+         command: ($p | tojson | .[0:500])}' 2>/dev/null # MUTATED: audit records every tool parameter
+MUT437
+      mut_replace_block "$target" '         command: (($p.CommandLine // $p.Path) | if type == "string" then .[0:500] else null end)}'\'' 2>/dev/null' 1 "$rep"
+      ;;
+    438)
+      # ext-run.sh: no argv cap on the agy prompt (a prompt over 128000 bytes is spawned)
+      cat > "$rep" <<'MUT438'
+  if false; then # MUTATED: no agy argv cap
+MUT438
+      mut_replace_block "$target" '  if [ "$AGY_PROMPT_BYTES" -gt "$AGY_ARGV_MAX" ]; then' 1 "$rep"
+      ;;
+    439)
+      # ext-run.sh: the sandbox preflight is skipped for agy (a non-enforcing sandbox-exec runs agy unconfined)
+      cat > "$rep" <<'MUT439'
+[ "$VENDOR" = agy ] || sandbox_preflight # MUTATED: no preflight for agy
+MUT439
+      mut_replace_block "$target" 'sandbox_preflight   # every vendor, under its own profile: fail closed' 1 "$rep"
+      ;;
+    440)
+      # ext-run.sh: agy accepts codex's efforts (minimal, max)
+      cat > "$rep" <<'MUT440'
+    low|medium|high|xhigh|minimal|max) ;; # MUTATED: agy accepts codex efforts
+MUT440
+      mut_replace_block "$target" '    low|medium|high|xhigh) ;;  # agy 1.5.32 --effort values' 1 "$rep"
+      ;;
+    441)
+      # ext-run.sh: a hard-coded gemini model id (lint check 7's gemini-* pattern)
+      cat > "$rep" <<'MUT441'
+AGY_BIN="${AGY_BIN:-agy}"
+: gemini-4-carbon # MUTATED: hard-coded gemini id
+MUT441
+      mut_replace_block "$target" 'AGY_BIN="${AGY_BIN:-agy}"' 1 "$rep"
+      ;;
+    442)
+      # ext-run.sh: agy's deny names drop CODEX_DENY_REPOS (a codex-denied repo name reaches agy)
+      cat > "$rep" <<'MUT442'
+    agy) echo "$HARD_DENY_REPOS $AGY_DENY_REPOS" ;; # MUTATED: agy ignores CODEX_DENY_REPOS
+MUT442
+      mut_replace_block "$target" '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' 1 "$rep"
+      ;;
+    443)
+      # ext-run.sh: agy's deny markers drop .codex-deny (a .codex-deny tree reaches agy)
+      cat > "$rep" <<'MUT443'
+    agy) echo ".agy-deny" ;; # MUTATED: agy ignores .codex-deny
+MUT443
+      mut_replace_block "$target" '    agy) echo ".agy-deny .codex-deny" ;;' 1 "$rep"
+      ;;
+    444)
+      # ext-run.sh: codex honours .agy-deny too (codex behaviour changes)
+      cat > "$rep" <<'MUT444'
+    *)   echo ".codex-deny .agy-deny" ;; # MUTATED: codex honours .agy-deny
+MUT444
+      mut_replace_block "$target" '    *)   echo ".codex-deny" ;;' 1 "$rep"
+      ;;
+    445)
+      # ext-run.sh: codex reads AGY_DENY_REPOS too (codex behaviour changes)
+      cat > "$rep" <<'MUT445'
+    *)   echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;; # MUTATED: codex reads AGY_DENY_REPOS
+MUT445
+      mut_replace_block "$target" '    *)   echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS" ;;' 1 "$rep"
+      ;;
+    446)
+      # ext-run.sh: agy takes --input-dir again (a review snapshot of an .agy-deny tree reaches agy)
+      cat > "$rep" <<'MUT446'
+if false; then # MUTATED: agy takes --input-dir
+MUT446
+      mut_replace_block "$target" 'if [ "$VENDOR" = agy ] && [ ${#INPUT_DIRS[@]} -gt 0 ]; then' 1 "$rep"
+      ;;
+    447)
+      # ext-run.sh: the unified-login marker is never mirrored into agy's HOME (a migrated sign-in finds no credentials)
+      cat > "$rep" <<'MUT447'
+  if false; then # MUTATED: no unified-login marker
+MUT447
+      mut_replace_block "$target" '  if [ -e "$HOME_P/.gemini/antigravity-unified-session" ]; then' 1 "$rep"
+      ;;
     *)
       return 1
       ;;
@@ -4201,6 +4508,42 @@ verify_mutation() {
     409) grep -qF 'MUTATED: no length or tail' "$target" && lacks 'chars, ending ${JSON.stringify(tail)}' "$target" ;;
     410) grep -qF 'MUTATED: web search left at the default' "$target" && lacks "    set -- \"\$@\" -c 'web_search=\"disabled\"'" "$target" ;;
     411) grep -qF 'MUTATED: web search off in verify too' "$target" && grep -qF -- "-c 'web_search=\"live\"' -c 'web_search=\"disabled\"'" "$target" ;;
+    412) grep -qF 'MUTATED: agy build not refused' "$target" && lacks 'if [ "$VENDOR" = agy ] && mode_writes "$MODE"; then' "$target" ;;
+    413) grep -qF 'MUTATED: agy accepts any vendor model' "$target" && lacks '      case "$1" in gemini-*) return 0 ;; esac ;;' "$target" ;;
+    414) grep -qF 'MUTATED: effort-suffixed agy slug accepted' "$target" && lacks 'if [ "$VENDOR" = agy ] && agy_effort_suffixed "$MODEL"; then' "$target" ;;
+    415) grep -qF 'MUTATED: a codex attestation clears agy' "$target" && lacks '  BOUNDARY_OK=0' "$target" ;;
+    416) grep -qF 'MUTATED: AGY name dropped' "$target" && lacks '  [ "${AGY_BOUNDARY_CLEARED:-}" = "1" ] && BOUNDARY_OK=1' "$target" ;;
+    417) grep -qF 'MUTATED: an agy attestation clears codex' "$target" && lacks '[ "${CODEX_BOUNDARY_CLEARED:-}" = "1" ] && BOUNDARY_OK=1' "$target" ;;
+    418) grep -qF 'MUTATED: agy reads codex deny names' "$target" && lacks '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' "$target" ;;
+    419) grep -qF 'MUTATED: clip-creator not denied for agy' "$target" && lacks '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' "$target" ;;
+    420) grep -qF 'MUTATED: one marker for every vendor' "$target" && lacks '  markers=$(deny_markers)' "$target" ;;
+    421) grep -qF 'MUTATED: beneath check codex marker only' "$target" && lacks '    for marker in $(deny_markers); do' "$target" ;;
+    422) grep -qF 'MUTATED: deny-query ignores --vendor' "$target" && lacks '      codex|agy) VENDOR="$2"; shift 2 ;;' "$target" ;;
+    423) grep -qF 'MUTATED: agy profile keeps ~/.codex' "$target" && lacks '  [ "$VENDOR" = agy ] && vendor_home="$AGY_KEYCHAINS"' "$target" ;;
+    424) grep -qF 'MUTATED: agy may write the keychains' "$target" && lacks '      printf '\''(allow file-write* (subpath %s) (subpath %s))\n'\'' "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")"' "$target" ;;
+    425) grep -qF 'MUTATED: agy may exec /usr/bin/open' "$target" && lacks '      printf '\''(deny process-exec (literal "/usr/bin/open"))\n'\''' "$target" ;;
+    426) grep -qF 'MUTATED: agy runs with the real HOME' "$target" && lacks '  ( cd "$RUNDIR_ABS" && export HOME="$AGY_HOME" && export TMPDIR="$CX/tmp" &&' "$target" ;;
+    427) grep -qF 'MUTATED: agy run without sandbox-exec' "$target" && lacks '    exec "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
+    428) grep -qF 'MUTATED: no sign-in gate' "$target" && lacks '  if grep -qi '\''authentication required'\'' "$ERRLOG" 2>/dev/null ||' "$target" ;;
+    429) grep -qF 'MUTATED: agy status not checked' "$target" && lacks '  if [ "$status" != SUCCESS ]; then' "$target" ;;
+    430) grep -qF 'MUTATED: empty agy response passes' "$target" && lacks '  if ! printf '\''%s'\'' "$AGY_RESULT" | jq -e '\''(.response | type) == "string" and (.response | test("\\S"))'\'' >/dev/null 2>&1; then' "$target" ;;
+    431) grep -qF 'MUTATED: agy exit code ignored' "$target" && lacks '    gate_fail "UNAVAILABLE: $AGY_BIN exited $RC — $(agy_detail)" "$E_UNAVAIL"' "$target" ;;
+    432) grep -qF 'MUTATED: no result event passes' "$target" && lacks '  if [ -z "$AGY_RESULT" ]; then' "$target" ;;
+    433) grep -qF 'MUTATED: an ACTIVE step counts as a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
+    434) grep -qF 'MUTATED: any DONE tool is a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
+    435) grep -qF 'MUTATED: agy read gate never fails' "$target" && lacks '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then' "$target" ;;
+    436) grep -qF 'MUTATED: agy runs unaudited' "$target" && lacks '  [ "$VENDOR" = agy ] && lines=$(agy_audit_lines "$ts")' "$target" ;;
+    437) grep -qF 'MUTATED: audit records every tool parameter' "$target" && lacks '         command: (($p.CommandLine // $p.Path) | if type == "string" then .[0:500] else null end)}'\'' 2>/dev/null' "$target" ;;
+    438) grep -qF 'MUTATED: no agy argv cap' "$target" && lacks '  if [ "$AGY_PROMPT_BYTES" -gt "$AGY_ARGV_MAX" ]; then' "$target" ;;
+    439) grep -qF 'MUTATED: no preflight for agy' "$target" && lacks 'sandbox_preflight   # every vendor, under its own profile: fail closed' "$target" ;;
+    440) grep -qF 'MUTATED: agy accepts codex efforts' "$target" && lacks '    low|medium|high|xhigh) ;;  # agy 1.5.32 --effort values' "$target" ;;
+    441) grep -qF 'MUTATED: hard-coded gemini id' "$target" ;;
+    442) grep -qF 'MUTATED: agy ignores CODEX_DENY_REPOS' "$target" && lacks '    agy) echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS $AGY_DENY_REPOS" ;;' "$target" ;;
+    443) grep -qF 'MUTATED: agy ignores .codex-deny' "$target" && lacks '    agy) echo ".agy-deny .codex-deny" ;;' "$target" ;;
+    444) grep -qF 'MUTATED: codex honours .agy-deny' "$target" && lacks '    *)   echo ".codex-deny" ;;' "$target" ;;
+    445) grep -qF 'MUTATED: codex reads AGY_DENY_REPOS' "$target" && lacks '    *)   echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS" ;;' "$target" ;;
+    446) grep -qF 'MUTATED: agy takes --input-dir' "$target" && lacks 'if [ "$VENDOR" = agy ] && [ ${#INPUT_DIRS[@]} -gt 0 ]; then' "$target" ;;
+    447) grep -qF 'MUTATED: no unified-login marker' "$target" && lacks '  if [ -e "$HOME_P/.gemini/antigravity-unified-session" ]; then' "$target" ;;
     *) return 1 ;;
   esac
 }
