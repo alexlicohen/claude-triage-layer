@@ -79,7 +79,7 @@ Commits: fill in hashes next wave.
   stage-worktree S9g/S9h (a worktree left registered under the stage → cleanup exit 1, ok false).
   Mutation anchors refreshed: 145 (split from 146: install.sh's anchor is now the
   process-substitution line), 332 (void's here-string line).
-- Tests: ext-run 245 → 340 (V1/V2 rewritten to the new contract; R4c/C6o renamed — `.agy-deny`
+- Tests: ext-run 245 → 342 (V1/V2 rewritten to the new contract; R4c/C6o renamed — `.agy-deny`
   still never refuses codex; new AG0–AG20d, P11b, Y9, Y10; AG20–AG20d = the unified-login marker). A stub `agy` in `/private/var/tmp`
   logs through fds 9/8 (the agy sandbox can write nothing else); on macOS every agy stub run goes
   through the real profile, and the probe re-creates the 2026-09-24 incident (a staged file

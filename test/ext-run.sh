@@ -1979,6 +1979,14 @@ chk "AG10c5 deny-query --vendor agy refuses a .codex-deny tree (exit 3)" '[ "$RC
 : > "$AGC/tree/sub/.agy-deny"; rm -f "$AGC/tree/sub/.codex-deny"
 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF" --allow-read "$AGC/tree"
 chk "AG10c6 an .agy-deny beneath --allow-read never refuses codex (exit 0)" '[ "$RC" -eq 0 ]'
+# The tree now holds ONLY an .agy-deny: the hit must be that file (the message's
+# marker list names .agy-deny on every refusal, so match the path, not the name).
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --allow-read "$AGC/tree"
+chk "AG10c7 ...but the same tree (an .agy-deny as the only marker beneath) is REFUSED for agy (exit 3, names the file)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -qF "/tree/sub/.agy-deny —" && [ ! -s "$AGY_LOG" ]'
+run_ext deny-query --vendor agy --beneath "$AGC/tree"
+chk "AG10c8 deny-query --vendor agy --beneath refuses an .agy-deny as the only marker beneath (exit 3, names the file)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -qF "/tree/sub/.agy-deny —"'
 mkdir -p "$DENY/agy-only"
 new_repo "$DENY/agy-only/proj"
 AGY_BOUNDARY_CLEARED=1 AGY_DENY_REPOS="agy-only" TRIAGE_TIERS="$FIX" run_agy read --vendor agy --prompt-file "$BRIEF" --input "$DENY/agy-only/proj/calc.txt"
