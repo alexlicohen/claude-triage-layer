@@ -786,7 +786,7 @@ do_cleanup() {
   done
   git -C "$R" worktree prune >/dev/null 2>&1
   rm -rf "$D"
-  if [ -e "$D" ] || git -C "$R" worktree list --porcelain | grep -qF "worktree $D/"; then
+  if [ -e "$D" ] || grep -qF "worktree $D/" < <(git -C "$R" worktree list --porcelain); then
     jq -nc --arg d "$DIR" '{step:"cleanup", ok:false, error:("staged worktrees remain under " + $d)}'
     exit 1
   fi

@@ -192,6 +192,16 @@ chk "S9e HEAD moved AND content changed is still a LEAK" '[ "$RC" -eq 7 ] && [ "
 git -C "$R" checkout -q -- calc.txt
 run_sw cleanup --repo "$R" --dir "$D2"
 chk "S9f cleanup after a BASE_MOVED run still leaves no worktree registered" '[ "$RC" -eq 0 ] && [ "$(wt_count "$R")" -eq 1 ]'
+# A worktree registered under the stage that is not one of its wt-<i> survives the
+# removal loop: after rm -rf it is still listed (prunable), and cleanup must say so.
+D2X="$T/out/stage2x"
+run_sw create --repo "$R" --base HEAD --count 1 --dir "$D2X"
+git -C "$R" worktree add -q --detach "$D2X/stray" HEAD
+run_sw cleanup --repo "$R" --dir "$D2X"
+chk "S9g cleanup that leaves a worktree registered under the stage reports it (exit 1, ok false, 'staged worktrees remain')" \
+  '[ "$RC" -eq 1 ] && [ "$(j .ok)" = false ] && [ "$(j .error)" = "staged worktrees remain under $D2X" ]'
+git -C "$R" worktree prune
+chk "S9h ...and once pruned the repo has no extra worktree again" '[ "$(wt_count "$R")" -eq 1 ]'
 
 # --- S10: an inherited GIT_DIR/GIT_WORK_TREE does not redirect staging --------
 DECOY="$T/decoy"
