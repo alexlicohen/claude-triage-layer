@@ -1,6 +1,6 @@
 ---
 name: triage-plan
-description: Main-session detail of the model triage layer (the always-on core is ~/.claude/triage.md). Load BEFORE writing, running or resuming any triage-exec, triage-compare or triage-parity plan or a custom fan-out workflow (args, checks, bakeoff block, noFable, vendor, concurrency); before any codex use (triage-external, triage-cross-reviewer in any mode, ext-run.sh) or reading its result; when handling a workflow report or finding pending ones at session end / wrap-up (report.ingest, withheld, LEAK, report.external, needsUser, deniedGates); or when the user asks for a "usage report". Not for subagents.
+description: Main-session detail of the model triage layer (the always-on core is ~/.claude/triage.md). Load BEFORE writing, running or resuming any triage-exec, triage-compare or triage-parity plan or a custom fan-out workflow (args, checks, bakeoff block, noFable, vendor, concurrency); before any codex or agy use (triage-external, triage-cross-reviewer in any mode, ext-run.sh) or reading its result; when handling a workflow report or finding pending ones at session end / wrap-up (report.ingest, withheld, LEAK, report.external, needsUser, deniedGates); or when the user asks for a "usage report". Not for subagents.
 ---
 
 # Triage plan detail
@@ -9,7 +9,7 @@ The core rubric (`~/.claude/triage.md`) keeps the rules every turn needs; this s
 
 ## Tiers: level × vendor × role
 
-**Level** describes the task, never a model: `quick` (mechanical) · `builder` (cause known AND spec written) · `deep` (either missing, design, danger zone) · `top` (second architectural opinion, or last resort after deep@max; `fable` = top+claude). **Vendor**: `claude` (default) | `codex`. **Role**: implement · review · read. Model/effort per level × vendor is **data**: `~/.claude/scripts/triage-tiers.json` (repo `config/tiers.json`; `triage-tiers.sh` prints it; `GUESS` = unverified; README.md › Tiers are data).
+**Level** describes the task, never a model: `quick` (mechanical) · `builder` (cause known AND spec written) · `deep` (either missing, design, danger zone) · `top` (second architectural opinion, or last resort after deep@max; `fable` = top+claude). **Vendor**: `claude` (default) | `codex`. `agy` (Google Antigravity, Gemini) is not a plan vendor: read-only modes only, via `triage-cross-reviewer`. **Role**: implement · review · read. Model/effort per level × vendor is **data**: `~/.claude/scripts/triage-tiers.json` (repo `config/tiers.json`; `triage-tiers.sh` prints it; `GUESS` = unverified; README.md › Tiers are data).
 
 | Agent | Role | Send it |
 |---|---|---|
@@ -19,11 +19,13 @@ The core rubric (`~/.claude/triage.md`) keeps the rules every turn needs; this s
 | `triage-fable-architect` | implement, `top`+claude | Rare: second opinion, or correctness-critical last resort; rule 7. |
 | `triage-reviewer` | review, read-only | Diff gate: by hand on quick/builder output lacking an objective check; triage-exec runs it per `review` (`auto`: no checks or a `danger` subtask; `always`; `never`) |
 | `triage-external` | implement, via codex, **edits the repo** | Codex work chosen at plan time (`vendor: 'codex'`) or a rule-10 challenger; never a failed run's fallback; disposable worktree. triage-exec attests planned codex briefs (choosing codex = the boundary decision); `REFUSED`/`UNAVAILABLE` → re-run on Claude, in `report.external.codex`. |
-| `triage-cross-reviewer` | review/read via codex, read-only | Modes `review` · `read` (distil; typed JSON) · `verify` (web fact check) · `critique` (attack a decomposition) · `fuzz`. Brief must state the data boundary is cleared. |
+| `triage-cross-reviewer` | review/read via codex (default) or agy (`VENDOR=agy`), read-only | Modes `review` · `read` (distil; typed JSON) · `verify` (web fact check) · `critique` (attack a decomposition) · `fuzz`. Brief must state the data boundary is cleared for that vendor. |
 
 An `agent()`/`Agent` call without model/agentType runs on `CLAUDE_CODE_SUBAGENT_MODEL` (= deep/claude), never Fable; keep it so.
 
-Work reaches a non-Anthropic vendor only via the 2 external agents, and only `~/.claude/scripts/ext-run.sh` runs `codex`. Deny: `clip-creator` always; `.codex-deny` markers opt a tree out (challengers too). Threat model: accidents, not a hostile model.
+Work reaches a non-Anthropic vendor only via the 2 external agents, and only `~/.claude/scripts/ext-run.sh` runs `codex` or `agy`. Deny: `clip-creator` always; `.codex-deny` markers opt a tree out of both vendors (challengers too), `.agy-deny` out of agy only.
+
+**agy boundary (stricter than codex; ruling 2026-12-16):** never PHI/clinical, `clip-creator`, COI-sensitive or Levaira (consumer terms, no BAA). Staged `--input` files only (no `--input-dir`); its web search cannot be switched off yet. Never a `danger` model, a bake-off challenger, or the fallback for a failed codex run. Threat model: accidents, not a hostile model.
 
 ## Building a plan (core rules 1–10, full form)
 
@@ -55,7 +57,7 @@ Basics, second-opinion criteria: AGENTS.md › Verification; › Planning, deleg
 3. Non-trivial change, no objective check → `triage-reviewer` (PASS / FIX → same tier / ESCALATE → one tier up; triage-exec's cases: its table row). Never a check on your own work.
 4. Core/shared modules: end to end (AGENTS.md); triage-exec runs checks AND reviewer on `danger` subtasks at any level.
 5. Expensive fan-out: decomposition check first (AGENTS.md), ideally `triage-cross-reviewer` `critique` (other family, no Claude quota; finds hidden couplings).
-6. **Cross-vendor second opinion**: `~/.claude/scripts/ext-run.sh <mode> --vendor codex --prompt-file …` or triage-exec `crossReview: true`, never the CLI. (a) explicit non-Claude model; (b) diff/corpus as a staged `--input` file, never inlined or with the real repo as cwd (nothing to write = read-only); (c) findings = signal, not verdict; (d) exit 0 with nothing = `UNAVAILABLE`, not "no findings". `CODEX_BOUNDARY_CLEARED=1` is the boundary attestation.
+6. **Cross-vendor second opinion**: `~/.claude/scripts/ext-run.sh <mode> --vendor codex --prompt-file …` or triage-exec `crossReview: true`, never the CLI. (a) explicit non-Claude model; (b) diff/corpus as a staged `--input` file, never inlined or with the real repo as cwd (nothing to write = read-only); (c) findings = signal, not verdict; (d) exit 0 with nothing = `UNAVAILABLE`, not "no findings". `CODEX_BOUNDARY_CLEARED=1` is the boundary attestation. For agy: `--vendor agy` with `AGY_BOUNDARY_CLEARED=1`; the two attestations are not interchangeable.
 7. **Bake-off and parity workflows** (`triage-compare` build/review, `triage-parity`) never apply. After a compare: pick (or ask the user), apply, re-check, ingest (`scripts/README.md` › `parity-report.sh`). Parity: `ingest-parity`, then `report` proposes tier changes; the user approves each.
 
 ## Usage

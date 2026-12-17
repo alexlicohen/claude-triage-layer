@@ -11,7 +11,8 @@ Trigger: a second cross-vendor family for the read-only modes. agy was retired i
 the sandbox-exec confinement every ext-run call now gets did not exist then. Facts verified live
 against agy 1.5.32 on 2026-12-16 under a copy of the ext-run profile (flags, keychain auth, the
 isolated HOME, stream-json, self-update blocked).
-Commits: fill in hashes next wave.
+Commits: 7fd4297 (SC2337), 89b2ba1 (agy vendor), 4b8293f (AG10c7/c8: kills mutation 421, the one survivor of the first CI run), merge 0d76c23 (PR #42; CI strict mutate 423 killed, 0 survived).
+Follow-up (branch wave30b-agy-wording; 2026-12-17, wording only, no check-count change): triage.md (5405 → 5483 of 5500 bytes), skills/triage-plan/SKILL.md and AGENTS.md now name agy as the second external vendor (read-only, cross-reviewer only, stricter Google boundary).
 - **`ext-run.sh --vendor agy`** for review|read|verify|critique|fuzz (`agy_invoke()`, `agy_gate()`,
   `agy_audit_lines()`; `AGY_BIN` resolved like `CODEX_BIN`). `agy -p <prompt> --model <base slug>
   --effort <low|medium|high|xhigh> --output-format stream-json --dangerously-skip-permissions
