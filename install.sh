@@ -256,8 +256,8 @@ drop_line() { # $1 = file, $2 = line
 # space in .driftignore cannot silently switch fork protection off.
 is_ignored() { # $1 = repo-relative path
   [ -f "$DRIFTIGNORE" ] || return 1
-  tr -d '\r' < "$DRIFTIGNORE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-    | grep -v '^#' | grep -qxF "$1"
+  grep -qxF "$1" < <(tr -d '\r' < "$DRIFTIGNORE" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+    | grep -v '^#')
 }
 
 # Preflight for every mode that reads settings.json / CLAUDE.md (not --files-only):

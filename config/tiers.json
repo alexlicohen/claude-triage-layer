@@ -64,6 +64,13 @@
       "fuzz": {"model": "gpt-6-astra", "effort": "high", "basis": "alex 2026-09-23"},
       "read": {"model": "gpt-6-sol", "effort": "low", "basis": "guess"},
       "verify": {"model": "gpt-6-sol", "effort": "medium", "basis": "guess"}
+    },
+    "agy": {
+      "review": {"model": "gemini-4-carbon", "effort": "high", "basis": "guess 2026-12-16"},
+      "critique": {"model": "gemini-4-carbon", "effort": "high", "basis": "guess 2026-12-16"},
+      "fuzz": {"model": "gemini-4-carbon", "effort": "high", "basis": "guess 2026-12-16"},
+      "read": {"model": "gemini-4-hydrogen", "effort": "low", "basis": "guess 2026-12-16"},
+      "verify": {"model": "gemini-4-neon", "effort": "medium", "basis": "guess 2026-12-16"}
     }
   }
 }

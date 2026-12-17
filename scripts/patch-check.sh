@@ -231,7 +231,7 @@ fi
 [ $# -gt 0 ] || usage "at least one PATCH is required"
 case "$TIMEOUT" in ''|*[!0-9]*) usage "--timeout must be a whole number of seconds" ;; esac
 if [ -n "$BASELINE_ON" ]; then
-  printf '%s' "$BASELINE_ON" | grep -qE '^[0-9]{1,3}(,[0-9]{1,3})*$' || usage "--baseline-on must be a comma-separated list of exit codes (e.g. 126,127)"
+  grep -qE '^[0-9]{1,3}(,[0-9]{1,3})*$' <<< "$BASELINE_ON" || usage "--baseline-on must be a comma-separated list of exit codes (e.g. 126,127)"
 fi
 git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1 || usage "--repo is not a git work tree: $REPO"
 REPO=$(git -C "$REPO" rev-parse --show-toplevel)

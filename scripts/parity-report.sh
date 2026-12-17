@@ -209,7 +209,7 @@ export LC_ALL=C
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 usage() { echo "parity-report: USAGE: $1" >&2; exit 2; }
-check_since() { printf '%s' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}' || usage "--since must be an ISO date (YYYY-MM-DD...) (got '$1')"; }
+check_since() { grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}' <<< "$1" || usage "--since must be an ISO date (YYYY-MM-DD...) (got '$1')"; }
 command -v jq >/dev/null 2>&1 || usage "jq is required"
 
 SUB="${1:-}"
@@ -283,14 +283,14 @@ fi
 # overrides it (date-independent tests).
 AH=$(jq -c '.aliasHistory // {}' "$TIERS") || usage "could not read aliasHistory from $TIERS"
 if [ -n "${PARITY_TODAY:-}" ]; then
-  printf '%s' "$PARITY_TODAY" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || usage "PARITY_TODAY must be YYYY-MM-DD (got '$PARITY_TODAY')"
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "$PARITY_TODAY" || usage "PARITY_TODAY must be YYYY-MM-DD (got '$PARITY_TODAY')"
   TODAY="$PARITY_TODAY"
 else
   TODAY=$(date -u +%Y-%m-%d)
 fi
 if [ -n "$FMODEL$FSINCE" ]; then
   case "$SUB" in report|history) ;; *) usage "--model/--since filter report and history only" ;; esac
-  [ -z "$FMODEL" ] || printf '%s' "$FMODEL" | grep -Eq '^[A-Za-z0-9._+-]{1,80}$' || usage "--model must be a model id or family token (got '$FMODEL')"
+  [ -z "$FMODEL" ] || grep -Eq '^[A-Za-z0-9._+-]{1,80}$' <<< "$FMODEL" || usage "--model must be a model id or family token (got '$FMODEL')"
   [ -z "$FSINCE" ] || check_since "$FSINCE"
 fi
 [ "$DRY" -eq 0 ] || [ "$SUB" = backfill-modelid ] || usage "--dry-run is a backfill-modelid option"
@@ -379,10 +379,10 @@ def cand_ok: (.label | safe) and ((.vendor as $x | VENDORS | index($x)) != null)
 
 now_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 check_ts() {
-  printf '%s' "$1" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$' ||
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$' <<< "$1" ||
     usage "--ts must be an ISO date/time (got '$1')"
 }
-is_token() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._:+-]{1,80}$'; }
+is_token() { grep -Eq '^[A-Za-z0-9._:+-]{1,80}$' <<< "$1"; }
 # token_why VALUE — why VALUE is not an id token (empty when it is one): the refusal
 # names the rule it broke, so a caller that built the id (triage-exec's run ids) can
 # be fixed from the message alone. The token rule itself stays is_token's.
@@ -563,7 +563,7 @@ do_ingest_compare() {
   [ -n "$RESULT" ] && [ -n "$REPO_NAME" ] && [ -n "$LEVEL" ] && [ -n "$SOURCE" ] ||
     usage "ingest-compare needs --result --repo-name --level --source"
   [ -f "$RESULT" ] || usage "--result is not a file: $RESULT"
-  printf '%s' "$REPO_NAME" | grep -Eq '^[A-Za-z0-9._-]{1,64}$' || usage "--repo-name must be a bare name (letters, digits, . _ -), never a path"
+  grep -Eq '^[A-Za-z0-9._-]{1,64}$' <<< "$REPO_NAME" || usage "--repo-name must be a bare name (letters, digits, . _ -), never a path"
   case "$LEVEL" in quick|builder|deep|top) ;; *) usage "--level must be quick|builder|deep|top" ;; esac
   case "$SOURCE" in inline|suite) ;; *) usage "--source must be inline|suite" ;; esac
   [ -z "$TASK" ] || need_token --task "$TASK"
@@ -637,7 +637,7 @@ do_ingest_parity() {
 do_ingest_review() {
   [ -n "$RESULT" ] && [ -n "$REPO_NAME" ] || usage "ingest-review needs --result --repo-name"
   [ -f "$RESULT" ] || usage "--result is not a file: $RESULT"
-  printf '%s' "$REPO_NAME" | grep -Eq '^[A-Za-z0-9._-]{1,64}$' || usage "--repo-name must be a bare name (letters, digits, . _ -), never a path"
+  grep -Eq '^[A-Za-z0-9._-]{1,64}$' <<< "$REPO_NAME" || usage "--repo-name must be a bare name (letters, digits, . _ -), never a path"
   [ -z "$RUN" ] || need_token --run "$RUN"
   jq -e 'type == "object" and .kind == "review" and (.reviewers | type == "array" and length > 0) and (.items | type == "array")' "$RESULT" >/dev/null 2>&1 ||
     usage "--result is not a triage-compare review result (kind \"review\" with reviewers and items): $RESULT"
@@ -798,7 +798,7 @@ do_void() {
   [ -n "$RUN" ] && [ -n "$REASON" ] || usage "void needs --run and --reason"
   [ -f "$REAL_LEDGER" ] || usage "the ledger does not exist: $LEDGER"
   [ "${#REASON}" -le 300 ] || usage "--reason is at most 300 characters (got ${#REASON})"
-  printf '%s' "$REASON" | LC_ALL=C grep -q '[[:cntrl:]]' && usage "--reason must be one line of plain text"
+  LC_ALL=C grep -q '[[:cntrl:]]' <<< "$REASON" && usage "--reason must be one line of plain text"
   lock_ledger
   jq -R -c 'fromjson? | objects' "$REAL_LEDGER" > "$TMP/old" 2>/dev/null || : > "$TMP/old"
   if jq -e -s --arg r "$RUN" 'any(.[]; .source == "void" and (.run | tostring) == $r)' "$TMP/old" >/dev/null; then

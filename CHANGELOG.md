@@ -4,13 +4,113 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Wave 30 — agy re-added as a read-only ext-run vendor (branch wave30-agy-readonly; 2026-12-16)
+
+Trigger: a second cross-vendor family for the read-only modes. agy was retired in Wave 13R
+(0aeb555) after a read-only run used its model-settable BypassSandbox to write into a real repo;
+the sandbox-exec confinement every ext-run call now gets did not exist then. Facts verified live
+against agy 1.5.32 on 2026-12-16 under a copy of the ext-run profile (flags, keychain auth, the
+isolated HOME, stream-json, self-update blocked).
+Commits: fill in hashes next wave.
+- **`ext-run.sh --vendor agy`** for review|read|verify|critique|fuzz (`agy_invoke()`, `agy_gate()`,
+  `agy_audit_lines()`; `AGY_BIN` resolved like `CODEX_BIN`). `agy -p <prompt> --model <base slug>
+  --effort <low|medium|high|xhigh> --output-format stream-json --dangerously-skip-permissions
+  --print-timeout <N>s [--json-schema FILE]`, stdin `/dev/null`, always under `sandbox-exec`; agy's
+  own `--sandbox` is never passed. `build --vendor agy` is exit 2 before anything is checked,
+  staged or spawned. The prompt is one argv value: over 128000 bytes (`AGY_ARGV_MAX`) is exit 2.
+  The watchdog is now one shared `await_run()` (codex's behaviour unchanged).
+- **agy profile** (`write_profile`): its one `$HOME` read is `~/Library/Keychains` (agy's
+  credentials are a login-keychain item), read-only, in place of `~/.codex`; writes only the
+  workspace and `<stage>/cx`; `(deny process-exec (literal "/usr/bin/open"))`. agy runs with
+  `HOME=<stage>/cx/home` holding only `Library/Keychains` -> the real one, so it builds its own
+  `.gemini` there and never reads the real `~/.gemini` or `~/.codex`. Unified-login marker (found
+  by the first live run: sign-in gate exit 4): agy 1.5.32 picks its keychain account
+  (`antigravity-unified` vs `antigravity`) by `~/.gemini/antigravity-unified-session`; when the
+  real one exists, ext-run (outside the sandbox) creates an EMPTY file of that name in the isolated
+  HOME — never its bytes, never a link, no profile change; absent, nothing is created. The codex profile is
+  byte-identical to before (compared old vs new, read and build). The preflight canaries run under
+  the agy profile (fail closed).
+- **agy gates** (codex's exit codes): sign-in failure (`Authentication required` / a result error
+  naming authentication) = exit 4 naming sign-in; rc 0, a result event, `status` SUCCESS and a
+  non-blank `response` required; read gate: a read-only run with staged input needs a DONE
+  `read_file` or `run_command` step, else exit 4. `--schema` goes to agy as given (no OpenAI-strict
+  form, no null-mapping). Accounting line `ext-run: N tokens (Ss, agy/<model>) out=M effort=E` from
+  `result.usage` (N = total_tokens; out = output + thinking).
+- **Per-vendor boundary**: `AGY_BOUNDARY_CLEARED=1` is agy's own attestation (a codex attestation
+  never clears agy, nor the reverse); `deny_names()` / `deny_markers()` are vendor-aware: agy's
+  boundary is the stricter one, so agy honours codex's denies AND its own (hard list +
+  `CODEX_DENY_REPOS` + `AGY_DENY_REPOS`; `.agy-deny` and `.codex-deny`, in the walk up to `$HOME`,
+  beneath `--allow-read`/`--input-dir` and in `deny-query --vendor agy`), while codex is unchanged
+  (it never reads `AGY_DENY_REPOS` or `.agy-deny`); `.agy-deny` markers are live again (the
+  "inert" comment is gone); `deny-query --vendor codex|agy` (default codex, so `review-stage.sh`
+  is unchanged). `--vendor agy` with `--input-dir` is exit 2 before anything is resolved or
+  staged: the trees `--input-dir` carries are `review-stage.sh` snapshots, which record only
+  codex's deny, so a snapshot of an `.agy-deny` tree would pass agy's walk. Audit log `~/.claude/logs/ext-run/agy-commands.jsonl` beside codex's (same lock
+  and prune): one line per tool step, `{ts, runId, mode, model, cwd, tool, command}`, command =
+  `CommandLine`/`Path` only, never another parameter or output.
+- **config/tiers.json** `modes.agy` (review/critique/fuzz, read, verify; basis `guess 2026-12-16`).
+  No `levels.*.agy`, nothing in `tuning`, `DANGER_FAMILIES` untouched. `triage-tiers.sh` flags a
+  dated `guess <date>` basis as GUESS too.
+- **agents/triage-cross-reviewer.md**: `VENDOR=agy` accepted (default codex); Google boundary
+  (never PHI/clinical, clip-creator, COI-sensitive or Levaira; the brief must clear it for Google
+  specifically); `AGY_BOUNDARY_CLEARED=1`; `INPUT_DIR` refused for agy (review snapshots carry
+  only codex's deny; ext-run.sh now enforces it too); agy honours codex's denies. Frontmatter
+  model/effort unchanged (`make tiers` clean).
+- **Lint 7** also catches a hard-coded `gemini-*` model id.
+- **Review follow-up** (triage-reviewer FIX ×2 on the first build): (1) `--input-dir` refused for
+  agy in `ext-run.sh` itself, not only in the cross-reviewer's prose; (2) agy honours codex's
+  denies (above). Test flips: AG8e (agy `--input-dir` now exit 2), AG10c (`.codex-deny` refuses
+  agy), AG10f (`CODEX_DENY_REPOS` refuses agy); new AG8g, AG10c2–c6 (incl. `.agy-deny` beneath
+  `--allow-read` still never refuses codex), AG10f2.
+- **shellcheck 0.12.0 / SC2337** (Homebrew upgrade 2026-12-16; `grep -q` at the end of a pipefail
+  pipe can exit before its writer, which then dies of SIGPIPE and turns a match into rc 141 —
+  reproduced: `seq 1 200000 | grep -q 1` under pipefail = 141): every site now gives grep a
+  non-pipe input, no disable directive, lint unchanged. `install.sh` `is_ignored` and
+  `stage-worktree.sh` cleanup's remaining-worktree check read through a process substitution
+  (`< <(…)`); `patch-check.sh` `--baseline-on` and `parity-report.sh` `check_since`,
+  `PARITY_TODAY`, `--model`, `check_ts`, `is_token`, `--repo-name` ×2 and void's `--reason`
+  control-character check use a here-string (`<<<`). Equivalence: 175-case old-vs-new
+  differential (empty, embedded/trailing newline, tab, control chars, over-length, dash-leading
+  values; the driftignore fixture with CRLF, comments, blank lines, an empty query) — 0
+  differences: a here-string adds only one trailing newline, i.e. at most an extra empty line,
+  which none of the patterns can match. `drift.sh`'s identical `is_ignored` pipe is not under
+  pipefail (its status is grep's alone), so it is left as is. New coverage for lines that had
+  none: parity-report MV8e (bad `--model`), MV8f (bad `PARITY_TODAY`), VD8c (a tab in `--reason`);
+  stage-worktree S9g/S9h (a worktree left registered under the stage → cleanup exit 1, ok false).
+  Mutation anchors refreshed: 145 (split from 146: install.sh's anchor is now the
+  process-substitution line), 332 (void's here-string line).
+- Tests: ext-run 245 → 342 (V1/V2 rewritten to the new contract; R4c/C6o renamed — `.agy-deny`
+  still never refuses codex; new AG0–AG20d, P11b, Y9, Y10; AG20–AG20d = the unified-login marker). A stub `agy` in `/private/var/tmp`
+  logs through fds 9/8 (the agy sandbox can write nothing else); on macOS every agy stub run goes
+  through the real profile, and the probe re-creates the 2026-09-24 incident (a staged file
+  copied over a real repo file, under `$HOME` and outside it: denied) and checks `$HOME`,
+  `~/.codex`, the real `~/.gemini`, meta, keychain writes, the install dir (self-update) and
+  `/usr/bin/open`. parity-report 235 → 238, stage-worktree 126 → 128; other suites unchanged.
+  Mutations 412–447 (catalog 387 → 423; 418–421 re-anchored to the new deny_names/deny_markers
+  lines; 442 agy drops `CODEX_DENY_REPOS`, 443 agy drops `.codex-deny`, 444 codex honours
+  `.agy-deny`, 445 codex reads `AGY_DENY_REPOS`, 446 agy takes `--input-dir`, 447 the
+  unified-login marker is never mirrored). Dry-checked in
+  memory, never written to disk: 220 of the 222 mutations anchored in the five edited scripts
+  apply, keep `bash -n` and satisfy their verify (209's two-step apply and 294's `grep -e` verify
+  are outside the dry-check's model; neither anchors in an edited line); kill reasoned against the suite, not run
+  locally — strict run in CI.
+- Deferred: (1) agy web search cannot be switched off (no working setting found): every agy mode
+  can search, not only verify; (2) agy build mode and triage-exec routing (`vendor: 'agy'`) —
+  Wave 31; (3) agy in bake-off pools (`tuning`) — deferred; (4) `review-stage.sh` snapshots carry
+  only codex's deny, so `--input-dir` (ext-run.sh) and `INPUT_DIR` (cross-reviewer) are refused for
+  agy until snapshots carry agy's deny too; a single FILE from a snapshot passed to agy with
+  `--input` has the same gap (deny-checked at the snapshot's path, not the source's) and is not
+  guarded; (5) one live run only (review mode, gemini-4-carbon high, agy 1.5.32, 2026-12-16: exit 0);
+  the other four modes are stub-tested.
+- Wave 28 merge 4e23ad7; Wave 29 commit 4ff3260, merge 34df5bc (filled in above).
+
 ## Wave 29 — string-plan diagnosis + codex web search off (branch wave29-string-plan-web-off; 2026-11-25)
 
 Trigger: Wave 28's two deferred items. A triage-exec launch was refused three times with only
 "args must be a plan object (got string)": the Workflow harness passes an args that is not valid
 JSON through as the raw string (valid JSON arrives as an object), and the plan was one closing
 brace short.
-Commits: fill in hashes next wave.
+Commits: 4ff3260; merge 34df5bc (PR #41).
 - **String-plan diagnosis** (`triage-exec.js` top-of-file arg checks, new `stringArgsCause()`): a
   string args is still refused (string plans are never accepted), but the message names the
   cause. Not valid JSON: "arrived as a string because it is not valid JSON" with the parser's
@@ -38,7 +138,7 @@ Trigger: on 2026-11-21 five cross-vendor reviews from another project (codex-cli
 that morning) exited 0 with a final message saying codex could not read `inputs/input.md`
 ("session-opening timeout" on every tool call; no command in the audit log). Not reproduced
 afterwards (six live runs read their input); cause unknown.
-Commits: fe0e3d5 (feature flags), 1a45d1c (read gate, tests, docs); merge hash pending.
+Commits: fe0e3d5 (feature flags), 1a45d1c (read gate, tests, docs); merge 4e23ad7 (PR #40).
 - **Read gate** (`ext-run.sh` `codex_gate()`): a read-only run with a staged `--input`/`--input-dir`
   whose event stream has no `item.completed` `command_execution` with `exit_code` 0 is exit 4,
   `UNAVAILABLE: codex answered without reading its staged input …`, instead of a pass. Build mode

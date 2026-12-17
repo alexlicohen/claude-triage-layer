@@ -635,6 +635,12 @@ chk "MV8c report takes the same filters (groups narrowed, filters echoed)" \
 run_pr rates --tiers "$TIERS" --ledger "$GL" --model opus
 chk "MV8d filters are refused where they would skew a decision input (rates, exit 2); a bad --since too" \
   '[ "$RC" -eq 2 ] && { run_pr history --tiers "$TIERS" --ledger "$GL" --since yesterday; [ "$RC" -eq 2 ]; }'
+run_pr history --json --tiers "$TIERS" --ledger "$GL" --model "../opus"
+chk "MV8e a --model that is not an id or family token (a path) is refused (exit 2, names --model)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "model must be a model id or family token"'
+OUT=$(PARITY_TODAY=2026-9-25 "$PR" history --json --tiers "$TIERS" --ledger "$GL" 2>"$T/err"); RC=$?; ERR=$(cat "$T/err")
+chk "MV8f a PARITY_TODAY that is not YYYY-MM-DD is refused (exit 2, names PARITY_TODAY)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "PARITY_TODAY must be YYYY-MM-DD"'
 
 # Cheapness by FAMILY, so versioned ids rank: opus 5.5 incumbent at deep.
 FL="$T/mv-family.jsonl"; : > "$FL"
@@ -1016,6 +1022,9 @@ run_pr void --tiers "$TIERS" --ledger "$VL" --run keep
 chk "VD8 --reason is required (exit 2)" '[ "$RC" -eq 2 ] && [ "$(cksum < "$VL")" = "$VD_SUM" ]'
 run_pr void --tiers "$TIERS" --ledger "$T/vd-none.jsonl" --run keep --reason x
 chk "VD8b a missing ledger is refused (exit 2) and not created" '[ "$RC" -eq 2 ] && [ ! -e "$T/vd-none.jsonl" ]'
+run_pr void --tiers "$TIERS" --ledger "$VL" --run keep --reason "$(printf 'tab\there')"
+chk "VD8c a --reason holding a control character (a tab) is refused (exit 2), nothing written" \
+  '[ "$RC" -eq 2 ] && [ "$(cksum < "$VL")" = "$VD_SUM" ] && printf "%s" "$ERR" | grep -q "one line of plain text"'
 mkdir "$VL.lock"; echo "$$" > "$VL.lock/pid"
 RC_V=0; PARITY_LOCK_TRIES=2 "$PR" void --tiers "$TIERS" --ledger "$VL" --run keep --reason "x" >/dev/null 2>"$T/err" || RC_V=$?; ERR=$(cat "$T/err"); RC=$RC_V
 chk "VD9 void takes the ledger lock: a live holder blocks it (exit 1, nothing written)" \
