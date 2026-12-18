@@ -420,13 +420,14 @@ carry codex's deny only, so `ext-run.sh` refuses `--input-dir` for agy (exit 2, 
 is staged) and `triage-cross-reviewer` refuses an `INPUT_DIR` for `VENDOR=agy`; single files go
 in with `--input`, deny-checked at their own path. (3) The read gate accepts
 only `read_file`/`run_command`; an input agy could consume only through another tool would be
-refused. (4) The workflows (`triage-exec`, `triage-compare`, `triage-parity`) still accept only
-`claude|codex`; agy is reachable through `ext-run.sh`, `triage-cross-reviewer` and
-`triage-external` only. (5) No live agy build run yet (stub-tested only): the real names of agy's
-write/edit tools and their path parameter are unverified — the audit records `Path` (as live
-`read_file` uses), so a write tool with another path parameter is logged with `command: null`;
-whether agy leaves state files of its own in the workspace (they would land in the patch) is
-unknown.
+refused. (4) Of the workflows only `triage-exec` plans agy (Wave 31b: `vendor: 'agy'` through
+`triage-external`, `crossReview: 'agy'` through `triage-cross-reviewer`; never danger work, no
+top level, effort up to `xhigh`, never in a bake-off); `triage-compare` and `triage-parity` still
+accept only `claude|codex`. (5) One live agy build run (2026-12-17: builder, gemini-4-neon at
+medium, 19.0k tokens, 26 s): the patch held only the two intended files (no agy state file landed
+in it) and nothing outside the worktree was written. Not confirmed from that run: the real names
+of agy's write/edit tools and their path parameter (the audit records `Path`, as live `read_file`
+uses, so a write tool with another path parameter is logged with `command: null`).
 
 ### OS confinement (sandbox-exec) — fail closed
 
@@ -1523,8 +1524,9 @@ that proposal down, so it is never proposed again (and never holds its level at 
 rate as a gap) until `until` expires. Cheapness by **family**, a whole token of the id, so every
 version ranks: claude haiku < sonnet < opus < fable; codex luna < sol < astra; agy flash < pro
 (historical ledger rows still validate; since Wave 31 agy has `levels.quick|builder|deep` entries
-for `ext-run.sh build`, but no workflow plans agy, so it has no ledger rows and is never proposed,
-and `rates` ignores those entries: see `PLANNERS` under **Rates**);
+for `ext-run.sh build`, and since Wave 31b triage-exec plans agy, but agy stays outside the
+bake-off pool, so it has no ledger rows and is never proposed, and `rates` ignores those entries:
+see `PLANNERS` under **Rates**);
 then effort low < medium < high < xhigh < max. Two versions of one
 family at one effort are unranked: a version upgrade is a tiers edit, not a rule outcome.
 
@@ -1577,13 +1579,14 @@ some planner; never claude at top, never equal to the planned config). A config 
 bake-off can reach is never a gap — it would hold its level at `explore` forever — and the reason
 names it as "not reachable by inline bake-offs (suite runs only)".
 
-Only the vendors a triage-exec plan can name count — as planners, as gaps, as "not reachable"
+Only the vendors an inline bake-off can plan count — as planners, as gaps, as "not reachable"
 configs: `PLANNERS` in parity-report.sh (`claude`, `codex`), which `make lint`
-(`planner-vendors`) keeps equal to triage-exec.js `VENDORS`. agy's `levels.quick|builder|deep`
-entries (Wave 31) serve `ext-run.sh build --vendor agy` alone: without this rule builder and deep
-would carry an agy n=0 gap no inline bake-off can ever close (stuck at `explore`), and a
-`levels.top.agy` entry would turn top from `unsampleable` into a planner level (RA10/RA10b).
-Wiring agy into triage-exec means adding it to both lists.
+(`planner-vendors`) keeps equal to triage-exec.js `BAKEOFF_VENDORS`, the bake-off pool. agy is a
+triage-exec plan vendor since Wave 31b but stays outside the pool (an agy subtask is never sampled;
+a tuning naming agy is refused), so its `levels.quick|builder|deep` entries feed no bake-off:
+without this rule builder and deep would carry an agy n=0 gap no inline bake-off can ever close
+(stuck at `explore`), and a `levels.top.agy` entry would turn top from `unsampleable` into a
+planner level (RA10/RA10b). Moving agy into the bake-off pool means adding it to both lists.
 
 A `rejected` challenger (`tuning.rejected`) is no proposal, so it is no gap either — it does not
 by itself force `explore`.

@@ -511,8 +511,8 @@ chk "RA9 Wilson 95% upper bounds reuse the one formula: 5/10 = 0.7634, 0/10 = 0.
   '[ "$(g deep codex gpt-6-sol medium ".wilsonUB * 10000 | round")" = 7634 ] && [ "$(g deep codex gpt-6-luna low ".wilsonUB * 10000 | round")" = 2775 ] &&
    [ "$(g deep claude claude-sonnet-5 high ".wilsonUB * 10000 | round")" = 10000 ]'
 
-# RA10 (Wave 31): levels entries of a vendor no workflow plans (agy: ext-run.sh build
-# only) change no rate — not as a gap (n=0 forever), not as a planner that makes a
+# RA10 (Wave 31): levels entries of a vendor no bake-off plans (agy: outside triage-exec's
+# BAKEOFF_VENDORS) change no rate — not as a gap (n=0 forever), not as a planner that makes a
 # challenger reachable, not as an "unreachable" note. Compared with the same ledger on
 # the agy-free tiers file.
 jq '.levels.builder.agy = {"model": "gemini-fx-builder", "effort": "medium"} | .levels.deep.agy = {"model": "gemini-fx-deep", "effort": "high"}' "$TIERS" > "$T/tiers-agy.json"

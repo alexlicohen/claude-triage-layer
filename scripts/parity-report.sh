@@ -170,8 +170,9 @@
 # version upgrade is Alex's tiers edit, not a rule outcome. (agy was retired as a
 # workflow vendor 2026-09-24: it stays a known vendor here so historical ledger rows
 # keep validating. Since Wave 31 it has levels.quick|builder|deep entries for
-# `ext-run.sh build --vendor agy`, but no workflow plans it, so it gets no new rows
-# and is never proposed, and `rates` ignores it: see PLANNERS.)
+# `ext-run.sh build --vendor agy`, and since Wave 31b triage-exec plans it, but it stays
+# outside the bake-off pool, so it gets no new rows and is never proposed, and `rates`
+# ignores it: see PLANNERS.)
 #   both n >= minN, else  insufficient-data (with the graded runs still needed)
 #   CHEAPER challenger:   propose iff its Wilson 95% lower bound >= incumbent rate - cheaperTolerance
 #   PRICIER challenger:   propose iff its rate - incumbent rate >= pricierMargin
@@ -187,9 +188,9 @@
 #             nor challenges at top; a challenger equal to the planned config is
 #             dropped), e.g. top with only the codex incumbent as its challenger -> rate 0
 #             and the reason says why (instead of explore forever)
-#   maintain  iff for EVERY planner vendor (PLANNERS: the vendors a triage-exec plan
-#             may name, lint-pinned to its VENDORS; a vendor only ext-run.sh serves,
-#             agy, counts nowhere here) with a levels.<level> entry or configured
+#   maintain  iff for EVERY planner vendor (PLANNERS: the vendors an inline bake-off
+#             may plan, lint-pinned to triage-exec's BAKEOFF_VENDORS; a vendor outside
+#             that pool, agy, counts nowhere here) with a levels.<level> entry or configured
 #             challengers there: the incumbent and every configured challenger that
 #             inline bake-offs can REACH (a planner with a drawable challenger, or a
 #             drawable challenger; the rest are named "not reachable", never gaps) have
@@ -304,9 +305,10 @@ DEFS='
 def LEVELS: ["quick","builder","deep","top"];
 def VENDORS: ["claude","codex","agy"];
 # PLANNERS — the vendors an inline bake-off can PLAN: exactly workflows/triage-exec.js
-# VENDORS (test/lint.sh planner-vendors checks it against that owner). `rates` counts
-# only these as planners and gaps, so a vendor that has levels entries only for
-# ext-run.sh (agy, Wave 31) never holds a level at explore with an n=0 it cannot close.
+# BAKEOFF_VENDORS, the bake-off pool (test/lint.sh planner-vendors checks it against that
+# owner). `rates` counts only these as planners and gaps, so a vendor with levels entries
+# that no bake-off can plan (agy: a triage-exec plan vendor since Wave 31b, outside the
+# pool) never holds a level at explore with an n=0 it cannot close.
 def PLANNERS: ["claude","codex"];
 def EFFORTS: ["low","medium","high","xhigh","max"];
 def BAND_LEVEL: {"1":"quick","2":"builder","3":"deep","4":"top"};
@@ -948,8 +950,8 @@ def outcome: ([.[] | select(.status == "pass")] | length) as $p | (length - $p) 
     | if ([$chL[]? | arrays | length] | add // 0) == 0
       then {key: $L, value: {state: "none", rate: 0, reason: "no challenger configured at \($L)"}}
       else
-        # Only PLANNERS vendors (triage-exec VENDORS) plan or hold a gap: the agy levels
-        # entries serve ext-run.sh alone, and no inline bake-off ever plans agy.
+        # Only PLANNERS vendors (triage-exec BAKEOFF_VENDORS) plan or hold a gap: agy
+        # subtasks are never sampled, so no inline bake-off ever plans agy.
         ([(($levels[$L] // {}) | to_entries[] | select(.value | type == "object") | .key), ($chL | keys[])] | unique
           | map(select(. as $v | (PLANNERS | index($v)) != null))) as $vs
         | [ ($levels[$L] // {}) | to_entries[] | select((.value | type) == "object" and (.value.model | type) == "string")

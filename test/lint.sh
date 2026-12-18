@@ -33,8 +33,8 @@
 #   6d. One family-token split: parity-report.sh id_tokens splits on the same
 #      separators as triage-exec.js modelTokens, the owner.
 #   6d2. One planner-vendor set: parity-report.sh PLANNERS (the vendors `rates`
-#      counts) equals triage-exec.js VENDORS, the owner (Wave 31: agy has levels
-#      entries for ext-run.sh but no workflow plans it).
+#      counts) equals triage-exec.js BAKEOFF_VENDORS, the owner of the bake-off pool
+#      (Wave 31b: agy is a plan vendor, VENDORS, but stays outside the pool).
 #   6e. External-reply rule: triage-compare.js / triage-parity.js carry pinned copies of
 #      triage-exec.js's classifyExternal() (+ EXTERNAL_REASON_MAX) and
 #      classifyCrossReview() (+ CROSS_HEADER); each block must be byte-identical.
@@ -359,23 +359,24 @@ if command -v node >/dev/null 2>&1; then
     printf '%s\n' "$SPLIT_OUT" >&2
   fi
 
-  # 6d2. ONE planner-vendor set. Owner: workflows/triage-exec.js `VENDORS` (the vendors
-  # a plan may name, so the only ones an inline bake-off can plan). parity-report.sh
-  # `rates` counts only its PLANNERS as planners and gaps; a vendor with levels entries
-  # that no workflow plans (agy, Wave 31) must not hold a level at explore. Wiring a
-  # vendor into triage-exec without PLANNERS (or the reverse) fails here.
+  # 6d2. ONE planner-vendor set. Owner: workflows/triage-exec.js `BAKEOFF_VENDORS` (the
+  # bake-off pool: the only vendors an inline bake-off can plan or draw a challenger
+  # from; agy is a plan vendor since Wave 31b but stays outside it). parity-report.sh
+  # `rates` counts only its PLANNERS as planners and gaps; a vendor no bake-off can plan
+  # (agy) must not hold a level at explore. Moving a vendor into the pool without
+  # PLANNERS (or the reverse) fails here.
   if PLN_OUT=$(node -e '
     const fs = require("fs");
-    const own = fs.readFileSync("workflows/triage-exec.js", "utf8").match(/^const VENDORS = (\[[^\]\n]*\])$/m);
+    const own = fs.readFileSync("workflows/triage-exec.js", "utf8").match(/^const BAKEOFF_VENDORS = (\[[^\]\n]*\])$/m);
     const pr = fs.readFileSync("scripts/parity-report.sh", "utf8").match(/^def PLANNERS: (\[[^\]\n]*\]);$/m);
-    if (!own) { console.error("no single-line `const VENDORS = [...]` in workflows/triage-exec.js (the owner)"); process.exit(1); }
+    if (!own) { console.error("no single-line `const BAKEOFF_VENDORS = [...]` in workflows/triage-exec.js (the owner)"); process.exit(1); }
     if (!pr) { console.error("no single-line `def PLANNERS: [...];` in scripts/parity-report.sh"); process.exit(1); }
     const a = Function(`"use strict"; return (${own[1]})`)().slice().sort(), b = JSON.parse(pr[1]).slice().sort();
-    if (JSON.stringify(a) !== JSON.stringify(b)) { console.error(`parity-report.sh PLANNERS ${JSON.stringify(b)} vs the owner triage-exec.js VENDORS ${JSON.stringify(a)}`); process.exit(1); }
+    if (JSON.stringify(a) !== JSON.stringify(b)) { console.error(`parity-report.sh PLANNERS ${JSON.stringify(b)} vs the owner triage-exec.js BAKEOFF_VENDORS ${JSON.stringify(a)}`); process.exit(1); }
   ' 2>&1); then
-    ok "planner-vendors: parity-report.sh PLANNERS equals triage-exec.js VENDORS (the owner)"
+    ok "planner-vendors: parity-report.sh PLANNERS equals triage-exec.js BAKEOFF_VENDORS (the owner)"
   else
-    fail "planner-vendors: parity-report.sh PLANNERS differs from triage-exec.js VENDORS (the owner)"
+    fail "planner-vendors: parity-report.sh PLANNERS differs from triage-exec.js BAKEOFF_VENDORS (the owner)"
     printf '%s\n' "$PLN_OUT" >&2
   fi
 

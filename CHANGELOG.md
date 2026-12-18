@@ -4,10 +4,68 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
-## Wave 31 — `ext-run.sh build --vendor agy`: agy as an external build worker (branch wave31-agy-build; 2026-12-17)
+## Wave 31 — agy as an external build worker (31a: `ext-run.sh build --vendor agy`) and a triage-exec plan / cross-review vendor (31b) (branch wave31-agy-build; 2026-12-17)
 
-Trigger: the Wave 30 deferred item (2), first half: agy builds through `ext-run.sh` and
-`triage-external`; the workflows still plan only `claude|codex`. Uncommitted at the time of writing.
+Trigger: the Wave 30 deferred item (2): agy builds through `ext-run.sh` and `triage-external`
+(31a), then `triage-exec` plans it (31b); `triage-compare` / `triage-parity` still plan only
+`claude|codex`. Commits: 1707be7 (31a); 31b uncommitted at the time of writing.
+
+**Wave 31b — triage-exec plans agy** (`workflows/triage-exec.js`; `triage-compare.js`,
+`triage-parity.js`, `ext-run.sh` and the agent files untouched):
+- `VENDORS` = `claude|codex|agy`: `vendor: 'agy'` on a subtask or the plan spawns `triage-external`
+  through the existing `runOn()` external path, header `VENDOR=agy LEVEL=<level> [EFFORT=…]
+  [WORKDIR=…]`. `BOUNDARY_ATTESTATION` is now one sentence per external vendor, the single owner
+  both briefs read by vendor: codex's sentence unchanged; agy's clears the boundary for Google
+  specifically (no PHI/clinical, clip-creator, COI-sensitive or Levaira material), as
+  `agents/triage-external.md` step 2 requires. An agy brief never carries codex's, nor both.
+- Refused before any spawn, each message naming the subtask (id and index), the reason and, for a
+  vendor inherited from `args.vendor`, that origin: danger work on a vendor `DANGER_FAMILIES` does
+  not list (agy; never lifted or rerouted), a level above `VENDOR_CEILING` (agy: up to deep, so no
+  top), an effort above it (agy: up to xhigh, so no max). The `fable` alias with `vendor: 'agy'`
+  keeps the existing alias/vendor refusal. A subtask that names its own vendor is judged on it.
+- No work (no reply, REFUSED, UNAVAILABLE, exit 6, no change, rejected spawn): the same level on
+  Claude as for codex, never codex; listed in `report.external.agy`. `report.external` is now keyed
+  by the external vendors in play only (`inPlay()`: the plan-level vendor, a subtask planned or
+  routed to it, a bake-off that applied its patch), so codex plans report exactly as before.
+- Bake-offs: new single owner `BAKEOFF_VENDORS` = `claude|codex` (agy stays outside the pool:
+  measurement freeze). `bakeoffPick()` skips an agy-planned subtask first
+  (`agy-outside-bakeoff-pool`, even while paused) and draws challengers from the pool only; a
+  `tuning.challengerMix` or `tuning.challengers` that names agy is refused by the entry checks (the
+  message says agy is outside the pool). Lint 6d2 now pins parity-report.sh `PLANNERS` to
+  `BAKEOFF_VENDORS` (it pinned `VENDORS`): `PLANNERS` and `rates` unchanged; parity-report.sh
+  comments only.
+- `CROSS_REVIEW_VENDORS` gains `agy`: `crossReview: 'agy'` = one `triage-cross-reviewer` spawn with
+  `VENDOR=agy` and Google's attestation; `true` still means codex; refused / unavailable as before.
+- `classifyExternal()` unchanged (item checked, no gap): it reads vendor-agnostic tokens
+  (`EXTERNAL (` / `REFUSED:` / `UNAVAILABLE:`), and `classifyBuild()`'s `exit <n>)` and
+  `CHANGED FILES:` reads match the agy reply of `triage-external.md` step 9 (`EXTERNAL (agy · build ·
+  exit <rc>)`), which AGB13 already fed through `classifyBuild()`. The lint-pinned copies in
+  triage-compare.js / triage-parity.js are untouched.
+- `meta.whenToUse` names `vendor?: claude|codex|agy`; the usage text lists agy's limits.
+- Tests: workflow-scenarios 472 → 516 (new S79 ×10 agy header + attestation at subtask and plan
+  level, S80 ×10 the refusals and the own-vendor rule, S81 ×6 no work → same level on Claude never
+  codex + a verification failure redone on Claude, S82 ×6 never sampled, S83 ×4 tuning naming agy
+  refused, S84 ×6 `crossReview: 'agy'` happy / unavailable / refused and `true` still codex, S85 ×2
+  `external` keyed by vendors in play; rewritten to the new contract, not weakened: S13's `agy`
+  cross-review refusal case → the retired `'both'` mode, S30's agy-is-unknown cases → `"Agy"` /
+  `"AGY"`, S65's one-sentence count → one sentence per vendor, each read by vendor). Refusal
+  assertions compare the message's first line only, so the usage text bad() appends (which names
+  agy, danger, top and bake-offs) cannot satisfy them. Lint 98 OK lines (6d2 re-pinned, same
+  count); other suites unchanged.
+- Mutations (catalog 430 → 445): new 456 agy above its ceiling level, 457 above its ceiling effort,
+  458 agy danger not refused (S80), 459 judged on `args.vendor` before the subtask's own (S80's
+  codex-top case), 460 an agy subtask sampled (S82), 461 / 462 `challengerMix` / `challengers` take
+  agy (S83, S41), 463 codex's attestation for every vendor, 464 both attestations (S79, S65, S32),
+  465 codex's attestation in every cross-review (S84, S65), 466 `crossReview: 'agy'` runs codex
+  (S84), 467 no-work agy falls back to codex (S81), 468 `external` keyed by every external vendor
+  (S39, S55, S79), 469 `inPlay()` drops its plan-vendor arm (S85), 470 `BAKEOFF_VENDORS` gains agy
+  (lint 6d2). Re-anchored: 86 (`inPlay()`'s bake-off arm), 170 (the per-vendor attestation line);
+  454's text names `BAKEOFF_VENDORS`. Dry-checked in memory, never written to disk: all 103
+  triage-exec.js mutations plus 452–454 apply, keep their syntax, verify on the mutated text and not
+  on the unmutated one; each triage-exec.js mutant was run through the real scenario suite (source
+  piped in on a file descriptor) or lint's node checks: all 103 fail as they must. Strict run in CI.
+
+**Wave 31a — `ext-run.sh build --vendor agy`** (commit 1707be7):
 - **ext-run.sh**: the Wave 30 up-front refusal of `build --vendor agy` is gone; agy build runs
   codex's build path unchanged (worktree + carry-in + stage-base commit, hidden `.git`,
   `.agy-inputs/` via the existing `.<vendor>-inputs` name, pure-delta capture, `apply_back` or
@@ -69,15 +127,20 @@ Trigger: the Wave 30 deferred item (2), first half: agy builds through `ext-run.
   411) are identical on HEAD; every parity-report.sh mutation (39 + 452–454) still anchors and
   verifies, 452/453 were run through a pipe (`bash -s`) against RA10/RA10b's inputs and 454
   through 6d2's node check (all fail as they must). Kill reasoned, not run locally — strict run in CI.
-- Deferred: (1) no live agy build run yet (stub only): the real write/edit tool names and their
-  path parameter are unverified (the audit records `Path`; another parameter name logs
-  `command: null`), and whether agy leaves state files in the workspace (they would land in the
-  patch) is unknown; (2) triage-exec / triage-compare / triage-parity wiring (`vendor: 'agy'`)
-  pending — the workflows still refuse agy (wiring = triage-exec `VENDORS` + parity-report
-  `PLANNERS`, lint 6d2 keeps them together); (3) agy in bake-off pools (`tuning`) — still deferred;
-  (4) agy web search still cannot be switched off (Wave 30 limit, build mode included); (5) the
-  wrapper's LLM steps (header parsing, the Google boundary refusal, step 7's mapping) have no
-  automated test: AGB13 covers only its shell command and the reply format.
+- Live run (2026-12-17, after 31a): one agy build passed (builder, gemini-4-neon at medium, 19.0k
+  tokens, 26 s); the patch held only the two intended files (no agy state file in it) and nothing
+  outside the worktree was written. Still unconfirmed: agy's write/edit tool names and their path
+  parameter in the audit log (the audit records `Path`; another parameter name logs
+  `command: null`).
+- Deferred (Wave 31 as a whole): (1) agy in the bake-off pool (`BAKEOFF_VENDORS`, `tuning`,
+  `PLANNERS`) — measurement freeze; (2) agy web search still cannot be switched off (Wave 30 limit,
+  build mode included); (3) triage-compare / triage-parity still accept only `claude|codex`
+  candidates; (4) rubric wording (`triage.md`, the `triage-plan` skill, AGENTS.md) for agy as a
+  triage-exec plan vendor and `crossReview: 'agy'` is pending Alex's approval (not touched here);
+  (5) the wrappers' LLM steps (header parsing, the Google boundary refusal, step 7's mapping) have
+  no automated test: AGB13 covers only the shell command and the reply format, and S79–S84 only
+  what triage-exec sends and how it reads the reply; (6) one live agy build run only; no live
+  triage-exec run with `vendor: 'agy'` or `crossReview: 'agy'` yet.
 
 ## Wave 30 — agy re-added as a read-only ext-run vendor (branch wave30-agy-readonly; 2026-12-16)
 

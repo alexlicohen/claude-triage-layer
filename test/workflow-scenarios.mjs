@@ -120,8 +120,13 @@ const ST = (id, tier, files, extra = {}) =>
 // A triage-external success reply: its first line is the wrapper's EXTERNAL verdict
 // (agents/triage-external.md step 9) — anything else is no work (classifyExternal()).
 const EXT = body => `EXTERNAL (codex · build · exit 0)\n${body}`
-// triage-exec.js's BOUNDARY_ATTESTATION, verbatim: the one sentence every external brief carries.
+// triage-exec.js's BOUNDARY_ATTESTATION, verbatim: the one sentence every codex brief carries…
 const ATTEST = 'The data boundary has been cleared by the orchestrator for this repository.'
+// …and agy's (Wave 31b): it clears the boundary for Google specifically (triage-external.md step 2).
+const ATTEST_AGY = 'The orchestrator has cleared the data boundary for Google (agy) specifically: nothing in this repository is PHI/clinical, clip-creator, COI-sensitive or Levaira material.'
+// The refusal's own first line: bad() appends the USAGE text (which lists agy, danger, top,
+// effort, bake-offs) to every refusal, so an assertion on the whole message could be met by it.
+const head = m => String(m).split('\n')[0]
 const countCalls = (calls, prefix) => calls.filter(c => c.label.startsWith(prefix)).length
 const statusOf = (result, id) => (result.subtasks.find(s => s.id === id) || {}).status
 
@@ -386,8 +391,9 @@ const statusOf = (result, id) => (result.subtasks.find(s => s.id === id) || {}).
     ['bad checks type', { subtasks: [ST('t1', 'builder', [])], checks: 'make test' }, 'checks must be an array'],
     ['bad review mode', { subtasks: [ST('t1', 'builder', [])], review: 'sometimes' }, 'review must be one of'],
     ['bad crossReview type', { subtasks: [ST('t1', 'builder', [])], crossReview: 'yes' }, 'crossReview must be a boolean'],
-    ['crossReview names an unknown vendor', { subtasks: [ST('t1', 'builder', [])], crossReview: 'gemini' }, 'crossReview must be a boolean or one of codex'],
-    ['crossReview agy is an unknown vendor', { subtasks: [ST('t1', 'builder', [])], crossReview: 'agy' }, 'crossReview must be a boolean or one of codex'],
+    ['crossReview names an unknown vendor', { subtasks: [ST('t1', 'builder', [])], crossReview: 'gemini' }, 'crossReview must be a boolean or one of codex|agy (got "gemini")'],
+    // Wave 31b: crossReview 'agy' is accepted (S79); the retired 'both' mode stays refused.
+    ['crossReview "both" (retired) is refused', { subtasks: [ST('t1', 'builder', [])], crossReview: 'both' }, 'crossReview must be a boolean or one of codex|agy (got "both")'],
     ['crossReview names an inherited key', { subtasks: [ST('t1', 'builder', [])], crossReview: 'toString' }, 'crossReview must be'],
   ]
   for (const [name, plan, needle] of cases) {
@@ -824,17 +830,17 @@ const GREEN = { 'verify:objective-check': ['ok\nCHECKRC 0'] }
 {
   const sub = await runExpectingThrow({ subtasks: [LV('t1', 'builder', ['a.js'], { vendor: 'gemini' })] })
   chk('S30: unknown subtask vendor throws before any spawn',
-    sub.threw && sub.message.includes('subtasks[0].vendor must be one of claude|codex') && !sub.message.includes('claude|codex|agy') && sub.calls.length === 0)
+    sub.threw && sub.message.includes('subtasks[0].vendor must be one of claude|codex|agy (got "gemini")') && sub.calls.length === 0)
   const plan = await runExpectingThrow({ vendor: 'openai', subtasks: [LV('t1', 'builder', ['a.js'])] })
   chk('S30: unknown plan vendor throws before any spawn',
     plan.threw && plan.message.includes('args.vendor must be one of') && plan.calls.length === 0)
   chk('S30: the usage text advertises level and vendor', /level: quick\|builder\|deep\|top/.test(plan.message) && /vendor\?:/.test(plan.message))
-  // agy (retired 2026-09-24) has no special case any more: it is just an unknown vendor.
-  const agy = await runExpectingThrow({ subtasks: [LV('t1', 'builder', ['a.js'], { vendor: 'agy' })] })
-  const planAgy = await runExpectingThrow({ vendor: 'agy', subtasks: [LV('t1', 'builder', ['a.js'])] })
-  chk('S30: vendor "agy" is refused as an unknown vendor (subtask and plan level) before any spawn',
-    agy.threw && agy.message.includes('subtasks[0].vendor must be one of claude|codex (got "agy")') && agy.calls.length === 0 &&
-    planAgy.threw && planAgy.message.includes('args.vendor must be one of claude|codex (got "agy")') && planAgy.calls.length === 0)
+  // Wave 31b: agy is a plan vendor (S79-S84); vendor names stay exact (case-sensitive).
+  const agy = await runExpectingThrow({ subtasks: [LV('t1', 'builder', ['a.js'], { vendor: 'Agy' })] })
+  const planAgy = await runExpectingThrow({ vendor: 'AGY', subtasks: [LV('t1', 'builder', ['a.js'])] })
+  chk('S30: a vendor that only resembles agy ("Agy", "AGY") is refused as unknown (subtask and plan level) before any spawn',
+    agy.threw && agy.message.includes('subtasks[0].vendor must be one of claude|codex|agy (got "Agy")') && agy.calls.length === 0 &&
+    planAgy.threw && planAgy.message.includes('args.vendor must be one of claude|codex|agy (got "AGY")') && planAgy.calls.length === 0)
 }
 
 // ---- Scenario 32: codex routing — triage-external, the exact header line, the brief
@@ -1802,8 +1808,9 @@ const BST = (id, level, extra = {}) => LV(id, level, [`src/${id}.js`], Object.as
 // verdict line anywhere in the reply — a REFUSED after a Haiku preamble is no work
 // (never "codex output failed verification"), and every no-work outcome is named.
 {
-  chk('S65: the attestation sentence exists once in triage-exec.js (one shared const, used by both briefs)',
-    src.split('data boundary has been cleared').length === 2 && (src.match(/\$\{BOUNDARY_ATTESTATION\}/g) || []).length === 2)
+  chk('S65: each vendor\'s attestation sentence exists once in triage-exec.js (one owner, BOUNDARY_ATTESTATION), and both briefs take it by vendor',
+    src.split(ATTEST).length === 2 && src.split(ATTEST_AGY).length === 2 && !src.includes('${BOUNDARY_ATTESTATION}') &&
+    (src.match(/\$\{BOUNDARY_ATTESTATION\[step\.vendor\]\}/g) || []).length === 1 && (src.match(/\$\{BOUNDARY_ATTESTATION\[v\]\}/g) || []).length === 1)
   const long = 'x'.repeat(400)
   const { result, calls, logs } = await run(
     {
@@ -2557,6 +2564,227 @@ const fableSpawned = calls => calls.some(c => c.opts.agentType === 'triage-fable
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
+}
+
+// ════ Wave 31b: agy (Google Antigravity) as a plan vendor and a cross-review vendor ════
+// A triage-external success reply for agy (agents/triage-external.md step 9, VENDOR=agy).
+const EXT_AGY = body => `EXTERNAL (agy · build · exit 0)\n${body}`
+
+// ---- Scenario 79: agy subtasks spawn triage-external with VENDOR=agy and Google's
+// attestation — never codex's in its place, never both — at subtask and plan level.
+{
+  const { result, calls, logs } = await run(
+    { subtasks: [LV('a1', 'builder', ['a.js'], { vendor: 'agy', effort: 'medium' }), LV('a2', 'quick', ['q.js'], { vendor: 'agy' }),
+      LV('c1', 'builder', ['c.js'], { vendor: 'codex' })], checks: ['make test'], review: 'never' },
+    { 'agy:': [EXT_AGY('CHANGED FILES: a.js\nDONE exit=0')], 'codex:': [EXT('CHANGED FILES: c.js')], ...GREEN })
+  const a1 = calls.find(c => c.label === 'agy:builder:a1')
+  const a2 = calls.find(c => c.label === 'agy:quick:a2')
+  const c1 = calls.find(c => c.label === 'codex:builder:c1')
+  chk('S79: an agy subtask spawns triage-external (the wrapper at its own effort), labelled agy:<level>:<id>',
+    !!a1 && !!a2 && a1.opts.agentType === 'triage-external' && a2.opts.agentType === 'triage-external' && a1.opts.effort === undefined)
+  chk('S79: exact agy header lines (EFFORT only when the plan set one)',
+    firstLine(a1) === 'VENDOR=agy LEVEL=builder EFFORT=medium' && firstLine(a2) === 'VENDOR=agy LEVEL=quick')
+  chk('S79: header, blank line, Google\'s attestation, blank line, then the full brief',
+    a1.prompt.startsWith(`VENDOR=agy LEVEL=builder EFFORT=medium\n\n${ATTEST_AGY}\n\ndo a1\n`) && a1.prompt.includes('Acceptance criteria: works'))
+  chk('S79: an agy brief never carries codex\'s attestation, and carries exactly one attestation (never both)',
+    [a1, a2].every(c => !c.prompt.includes(ATTEST) && c.prompt.split('data boundary').length === 2))
+  chk('S79: …and the codex brief in the same plan keeps codex\'s, never Google\'s',
+    c1.prompt.split('\n')[2] === ATTEST && !c1.prompt.includes(ATTEST_AGY) && c1.prompt.split('data boundary').length === 2)
+  chk('S79: the external routing is logged for agy', logs.some(l => l.startsWith('⚠ External routing: "a1" runs on agy at level builder (effort medium)')))
+  chk('S79: report: agy subtasks ok on agy (tier agy:<level>), codex on codex',
+    result.subtasks.map(x => `${x.id}:${x.tier}:${x.status}`).join() === 'a1:agy:builder:ok,a2:agy:quick:ok,c1:codex:builder:ok')
+  chk('S79: report.external is keyed by both vendors in play, each with its own subtasks',
+    Object.keys(result.external).sort().join() === 'agy,codex' &&
+    JSON.stringify(result.external.agy) === JSON.stringify({ routed: ['a1', 'a2'], ranExternally: ['a1', 'a2'], returnedToClaude: [], refused: [], unavailable: [] }) &&
+    JSON.stringify(result.external.codex.routed) === '["c1"]')
+  // Plan-level vendor agy: subtasks without a vendor take it (deep, the ceiling, is fine);
+  // one that names claude stays on Claude; WORKDIR follows args.repo.
+  const p = await run(
+    { repo: '/w/tree', vendor: 'agy', subtasks: [LV('p', 'deep', ['p.js'], { effort: 'xhigh' }), LV('k', 'deep', ['k.js'], { vendor: 'claude' })], checks: ['make test'], review: 'never' },
+    { 'agy:': [EXT_AGY('CHANGED FILES: p.js')], 'deep:': ['did k'], ...GREEN })
+  const pc = p.calls.find(c => c.label === 'agy:deep:p')
+  chk('S79: plan-level vendor agy → the vendor-less subtask runs on agy (deep@xhigh is within its ceiling), with WORKDIR=<repo>',
+    !!pc && firstLine(pc) === 'VENDOR=agy LEVEL=deep EFFORT=xhigh WORKDIR=/w/tree' && pc.prompt.split('\n')[2] === ATTEST_AGY)
+  chk('S79: …a subtask naming claude stays on Claude; external is keyed by agy only',
+    p.calls.find(c => c.label === 'deep:k').opts.agentType === 'triage-deep-reasoner' && Object.keys(p.result.external).join() === 'agy' &&
+    p.result.failed === false && p.result.incomplete === false)
+}
+
+// ---- Scenario 80: agy limits are REFUSED before any spawn — danger work, top (and the
+// fable alias), effort max; a plan-level agy is judged per subtask, and a subtask that
+// names its own vendor is judged on it. Each message names the subtask and the reason.
+{
+  const refusals = [
+    ['agy + danger', { subtasks: [LV('d', 'builder', ['d.js'], { vendor: 'agy', danger: true })] },
+      'triage-exec: subtask "d" (subtasks[0]) on vendor agy is danger: true, but agy is not a DANGER_FAMILIES vendor and never takes danger work — give it vendor claude or codex.'],
+    ['agy + level top', { subtasks: [LV('t', 'top', ['t.js'], { vendor: 'agy' })] },
+      'triage-exec: subtask "t" (subtasks[0]) on vendor agy is level top, but agy serves levels up to deep only — plan it at deep or below, or give it another vendor.'],
+    ['agy + tier top', { subtasks: [ST('t', 'top', ['t.js'], { vendor: 'agy' })] },
+      'triage-exec: subtask "t" (subtasks[0]) on vendor agy is level top, but agy serves levels up to deep only — plan it at deep or below, or give it another vendor.'],
+    ['agy + effort max', { subtasks: [LV('m', 'deep', ['m.js'], { vendor: 'agy', effort: 'max' })] },
+      'triage-exec: subtask "m" (subtasks[0]) on vendor agy has effort max, but agy takes effort up to xhigh only — lower it, or give it another vendor.'],
+    ['plan vendor agy + a danger subtask without a vendor', { vendor: 'agy', subtasks: [LV('ok', 'quick', ['o.js']), LV('d2', 'deep', ['d.js'], { danger: true })] },
+      'triage-exec: subtask "d2" (subtasks[1]) on vendor agy (from args.vendor) is danger: true, but agy is not a DANGER_FAMILIES vendor and never takes danger work — give it vendor claude or codex.'],
+    ['plan vendor agy + a top subtask without a vendor', { vendor: 'agy', subtasks: [LV('t2', 'top', ['t.js'])] },
+      'triage-exec: subtask "t2" (subtasks[0]) on vendor agy (from args.vendor) is level top, but agy serves levels up to deep only — plan it at deep or below, or give it another vendor.'],
+    ['plan vendor agy + effort max without a vendor', { vendor: 'agy', subtasks: [LV('m2', 'builder', ['m.js'], { effort: 'max' })] },
+      'triage-exec: subtask "m2" (subtasks[0]) on vendor agy (from args.vendor) has effort max, but agy takes effort up to xhigh only — lower it, or give it another vendor.'],
+    ['the fable alias with vendor agy', { subtasks: [ST('f', 'fable', ['f.js'], { vendor: 'agy' })] },
+      'triage-exec: subtasks[0]: tier "fable" implies vendor claude, but vendor is "agy".'],
+  ]
+  for (const [name, plan, want] of refusals) {
+    const r = await runExpectingThrow(Object.assign({ checks: ['make test'] }, plan))
+    chk(`S80: ${name} → refused before any spawn, the first line naming the subtask and the reason`, r.threw && r.calls.length === 0 && head(r.message) === want)
+  }
+  // Judged on the subtask's own vendor: with a plan-level agy, a codex top subtask, a
+  // claude danger subtask and a fable-tier one run where they say (never on agy). A
+  // refusal here is a FAIL line, not a crash of the whole suite.
+  const own = await run(
+    { vendor: 'agy', subtasks: [LV('ct', 'top', ['ct.js'], { vendor: 'codex' }), LV('cd', 'builder', ['cd.js'], { vendor: 'claude', danger: true }),
+      ST('fa', 'fable', ['fa.js'])], checks: ['make test'], review: 'never' },
+    { 'codex:': [EXT('CHANGED FILES: ct.js')], 'deep:': ['did cd'], 'fable:': ['did fa'], ...GREEN }).catch(e => ({ threw: head(e && e.message) }))
+  const { result = { subtasks: [] }, calls = [] } = own
+  chk(`S80: plan vendor agy, a subtask naming codex at top → codex top (not refused, never agy)${own.threw ? ` [threw: ${own.threw}]` : ''}`,
+    !own.threw && firstLine(calls.find(c => c.label === 'codex:top:ct')) === 'VENDOR=codex LEVEL=top' && !calls.some(c => String(c.prompt).startsWith('VENDOR=agy')))
+  chk('S80: …a claude danger subtask is lifted to deep on Claude; a fable-tier one runs Fable (the alias names its vendor)',
+    !own.threw && (calls.find(c => c.label === 'deep:cd') || { opts: {} }).opts.agentType === 'triage-deep-reasoner' &&
+    (calls.find(c => c.label === 'fable:fa') || { opts: {} }).opts.agentType === 'triage-fable-architect' &&
+    result.subtasks.map(x => `${x.id}:${x.vendor}`).join() === 'ct:codex,cd:claude,fa:claude')
+}
+
+// ---- Scenario 81: an agy run with no work (no reply, REFUSED, UNAVAILABLE, exit 6)
+// re-runs the SAME level on Claude — never codex, never agy again — and is listed in
+// report.external.agy; agy work that fails verification is redone on Claude too.
+{
+  const { result, calls, logs } = await run(
+    { subtasks: [LV('n', 'builder', ['n.js'], { vendor: 'agy', effort: 'high' }), LV('r', 'deep', ['r.js'], { vendor: 'agy' }),
+      LV('u', 'quick', ['u.js'], { vendor: 'agy' }), LV('x', 'builder', ['x.js'], { vendor: 'agy' })], checks: ['make test'], review: 'never' },
+    {
+      'agy:builder:n': [null],
+      'agy:deep:r': ['REFUSED: boundary not cleared for Google'],
+      'agy:quick:u': ['UNAVAILABLE: agy is not signed in'],
+      'agy:builder:x': ['EXTERNAL (agy · build · exit 6)\nCHANGED FILES: none\nNO SENTINEL'],
+      'builder←agy:': ['on claude'], 'deep←agy:': ['on claude'], 'quick←agy:': ['on claude'],
+      ...GREEN,
+    })
+  const lbl = l => calls.find(c => c.label === l) || { opts: {} }
+  chk('S81: each no-work agy subtask re-runs at its level on Claude (builder keeps its effort)',
+    lbl('builder←agy:n').opts.agentType === 'triage-builder' && lbl('builder←agy:n').opts.effort === 'high' &&
+    lbl('deep←agy:r').opts.agentType === 'triage-deep-reasoner' && lbl('quick←agy:u').opts.agentType === 'triage-quick-task' &&
+    lbl('builder←agy:x').opts.agentType === 'triage-builder')
+  chk('S81: never on codex: exactly one external spawn per subtask, every one VENDOR=agy',
+    extCalls(calls).length === 4 && extCalls(calls).every(c => firstLine(c).startsWith('VENDOR=agy ')) && !calls.some(c => String(c.prompt).startsWith('VENDOR=codex')))
+  chk('S81: escalations <agy:level> -> the same level on Claude',
+    escChain(result).split(',').sort().join() === ['agy:builder->builder', 'agy:deep->deep', 'agy:quick->quick', 'agy:builder->builder'].sort().join())
+  chk('S81: report.external.agy lists the refusal and each unavailable kind; external has no codex key',
+    Object.keys(result.external).join() === 'agy' &&
+    JSON.stringify(result.external.agy) === JSON.stringify({ routed: ['n', 'r', 'u', 'x'], ranExternally: [], returnedToClaude: ['n→builder', 'r→deep', 'u→quick', 'x→builder'],
+      refused: [{ id: 'r', reason: 'boundary not cleared for Google' }],
+      unavailable: [{ id: 'n', reason: 'spawn returned nothing', kind: 'no-reply' }, { id: 'u', reason: 'agy is not signed in', kind: 'unavailable' },
+        { id: 'x', reason: 'exit 6: the patch did not apply, nothing was written', kind: 'unavailable' }] }))
+  chk('S81: the fallback is logged as agy→claude with the kind and reason; every subtask ends ok on Claude',
+    logs.some(l => l.startsWith('⚠ agy→claude: agy refused: boundary not cleared for Google')) &&
+    result.subtasks.map(x => `${x.id}:${x.tier}:${x.status}`).join() === 'n:builder:ok,r:deep:ok,u:quick:ok,x:builder:ok')
+  // agy work that fails verification → redoStep() puts it on Claude at its level.
+  const v = await run(
+    { subtasks: [LV('v', 'builder', ['v.js'], { vendor: 'agy' })], checks: ['make test'], review: 'never' },
+    { 'agy:': [EXT_AGY('CHANGED FILES: v.js')], 'verify:objective-check': ['v.js broke\nCHECKRC 1'], 'redo:': ['fixed on Claude'], 'verify:recheck': ['ok\nCHECKRC 0'] })
+  chk('S81: agy output that fails verification is redone on Claude builder (never a second external spawn)',
+    v.calls.find(c => c.label === 'redo:v').opts.agentType === 'triage-builder' && extCalls(v.calls).length === 1 &&
+    escChain(v.result) === 'agy:builder->builder' && v.result.escalations[0].reason === 'agy output failed verification — same level on Claude' &&
+    JSON.stringify(v.result.external.agy.ranExternally) === '["v"]' && JSON.stringify(v.result.external.agy.returnedToClaude) === '["v→builder"]' && v.result.failed === false)
+}
+
+// ---- Scenario 82: agy stays OUTSIDE the bake-off pool — an agy-planned subtask is never
+// sampled (checked first, even while paused), and runs on agy as planned.
+{
+  chk('S82: the shipped bake-off config has levels entries for agy (they are not the pool)', 'agy' in BO_REAL.levels.builder && !('agy' in BO_REAL.tuning.challengerMix))
+  const POOL = 'agy-outside-bakeoff-pool'
+  const a = await run(
+    { subtasks: [BST('ag', 'builder', { vendor: 'agy' })], checks: ['make test'], review: 'never', bakeoff: BO() },
+    { ...CLEAN, 'agy:': [EXT_AGY('CHANGED FILES: src/ag.js')], ...GREEN }, NO_BUDGET, CMP({ planned: 'pass', challenger: 'pass' }))
+  chk('S82: an agy subtask (own checks, files, sampleRate 1) → no compare, no bake-off agent',
+    a.workflows.length === 0 && !a.calls.some(c => c.label.startsWith('bakeoff:')))
+  chk('S82: …bakeoffSkipped says agy is outside the bake-off pool; no bakeoffs, no ingest',
+    JSON.stringify(a.result.bakeoffSkipped) === JSON.stringify([{ id: 'ag', reason: POOL }]) && a.result.bakeoffs.length === 0 && a.result.ingest.length === 0 &&
+    a.logs.some(l => l.includes(`not sampled: "ag" (${POOL})`)))
+  chk('S82: …it ran on agy as planned; external.agy.bakeoffApplied is empty',
+    extCalls(a.calls).length === 1 && firstLine(extCalls(a.calls)[0]) === 'VENDOR=agy LEVEL=builder' && statusOf(a.result, 'ag') === 'ok' &&
+    JSON.stringify(a.result.external.agy.bakeoffApplied) === '[]')
+  const paused = await run(
+    { vendor: 'agy', subtasks: [BST('ag', 'builder')], checks: ['make test'], review: 'never', bakeoff: BO({}, { weeklyPct: 95 }) },
+    { 'agy:': [EXT_AGY('CHANGED FILES: src/ag.js')], ...GREEN }, NO_BUDGET, CMP({ planned: 'pass', challenger: 'pass' }))
+  chk('S82: plan-level agy while paused → the pool reason still wins (checked first)',
+    JSON.stringify(paused.result.bakeoffSkipped) === JSON.stringify([{ id: 'ag', reason: POOL }]) && paused.workflows.length === 0)
+  const mixed = await run(
+    { subtasks: [BST('ag', 'builder', { vendor: 'agy' }), BST('cl', 'builder')], checks: ['make test'], review: 'never', bakeoff: BO() },
+    { ...CLEAN, 'agy:': [EXT_AGY('CHANGED FILES: src/ag.js')], ...GREEN }, NO_BUDGET, CMP({ planned: 'pass', challenger: 'fail' }))
+  chk('S82: a mixed plan → the claude subtask is sampled (codex challenger), the agy one skipped for the pool',
+    mixed.workflows.length === 1 && mixed.workflows[0].args.outDir === '/o/bake/cl' && mixed.workflows[0].args.candidates.every(c => c.vendor !== 'agy') &&
+    JSON.stringify(mixed.result.bakeoffSkipped) === JSON.stringify([{ id: 'ag', reason: POOL }]) && mixed.result.bakeoffs.map(b => b.id).join() === 'cl')
+}
+
+// ---- Scenario 83: agy is never a bake-off challenger — a tuning whose challengerMix or
+// challengers names agy is refused before any spawn, saying it is outside the pool.
+{
+  const base = { subtasks: [BST('t1', 'builder')], checks: ['make test'] }
+  const mix = await runExpectingThrow(Object.assign({}, base, { bakeoff: BO({ challengerMix: { codex: 0.5, agy: 0.5 } }) }))
+  chk('S83: challengerMix naming agy → refused before any spawn, outside the bake-off pool',
+    mix.threw && mix.calls.length === 0 && head(mix.message) ===
+      'triage-exec: args.bakeoff.config.tuning.challengerMix must be {vendor: share in [0, 1]} over claude|codex — it names agy, which stays outside the bake-off pool (measurement freeze).')
+  const ch = await runExpectingThrow(Object.assign({}, base, { bakeoff: BO({ challengers: Object.assign(clone(FIXED_CHALLENGERS), { deep: { codex: [{ model: 'gpt-6-astra', effort: 'high' }], agy: [{ model: 'gemini-4-carbon', effort: 'high' }] } }) }) }))
+  chk('S83: challengers naming agy (one level) → refused before any spawn, outside the bake-off pool',
+    ch.threw && ch.calls.length === 0 && head(ch.message) ===
+      'triage-exec: args.bakeoff.config.tuning.challengers must be {level: {vendor: [{model, effort}]}} over claude|codex — it names agy, which stays outside the bake-off pool (measurement freeze).')
+  const emptyAgy = await runExpectingThrow(Object.assign({}, base, { bakeoff: BO({ challengers: { builder: { codex: [{ model: 'gpt-6-sol', effort: 'medium' }], agy: [] } } }) }))
+  chk('S83: …even an empty agy challenger list is refused (the pool has no agy key at all)', emptyAgy.threw && emptyAgy.calls.length === 0 && head(emptyAgy.message).includes('it names agy'))
+  const unknown = await runExpectingThrow(Object.assign({}, base, { bakeoff: BO({ challengerMix: { codex: 0.5, gemini: 0.5 } }) }))
+  chk('S83: a vendor that is no plan vendor at all is refused WITHOUT the pool note (the note is specific to agy)',
+    unknown.threw && head(unknown.message).includes('challengerMix must be') && !head(unknown.message).includes('outside the bake-off pool'))
+}
+
+// ---- Scenario 84: crossReview 'agy' — one triage-cross-reviewer spawn told VENDOR=agy
+// with Google's attestation; refused / unavailable reported as today; `true` stays codex.
+{
+  const xr = async (crossReview, reply, key) => run(
+    { subtasks: [LV('t1', 'builder', ['a.js'])], checks: ['make test'], review: 'never', crossReview },
+    { 'builder:': ['did t1'], ...GREEN, [key]: [reply] })
+  const ok = await xr('agy', 'CROSS-REVIEW (agy · review · exit 0)\nagy finding: a.js', 'verify:cross-review:agy')
+  const xc = ok.calls.filter(c => c.opts.agentType === 'triage-cross-reviewer')
+  chk('S84: crossReview "agy" → exactly one cross-reviewer spawn, labelled verify:cross-review:agy, VENDOR=agy then MODE=review',
+    xc.length === 1 && xc[0].label === 'verify:cross-review:agy' && xc[0].prompt.split('\n')[0] === 'VENDOR=agy' && xc[0].prompt.split('\n')[1] === 'MODE=review')
+  chk('S84: the agy cross-review brief carries Google\'s attestation, never codex\'s',
+    xc[0].prompt.includes(ATTEST_AGY) && !xc[0].prompt.includes(ATTEST) && xc[0].prompt.split('data boundary').length === 2)
+  chk('S84: findings keyed agy, ran true, still advisory (verdict unchanged), logged',
+    ok.result.crossReview.ran === true && Object.keys(ok.result.crossReview.findings).join() === 'agy' && ok.result.crossReview.findings.agy.includes('agy finding: a.js') &&
+    ok.result.failed === false && ok.result.remediation === null && ok.logs.some(l => l.includes('Cross-review returned findings from agy')))
+  const un = await xr('agy', null, 'verify:cross-review:agy')
+  chk('S84: agy unavailable (no reply) → ran false, unavailable names agy, loud log',
+    un.result.crossReview.ran === false && JSON.stringify(un.result.crossReview.unavailable) === JSON.stringify([{ vendor: 'agy', kind: 'no-reply', reason: 'spawn returned nothing' }]) &&
+    un.logs.some(l => l.startsWith('⚠ Cross-review produced no findings from agy (no-reply')))
+  const ref = await xr('agy', 'REFUSED: boundary not cleared for Google', 'verify:cross-review:agy')
+  chk('S84: agy refused → refused [{vendor: agy, reason}], no findings',
+    JSON.stringify(ref.result.crossReview.refused) === JSON.stringify([{ vendor: 'agy', reason: 'boundary not cleared for Google' }]) && ref.result.crossReview.ran === false)
+  const t = await xr(true, 'CROSS-REVIEW (codex · review · exit 0)\nfinding', 'verify:cross-review:codex')
+  const tc = t.calls.filter(c => c.opts.agentType === 'triage-cross-reviewer')
+  chk('S84: crossReview true still means codex: one spawn, VENDOR=codex, codex\'s attestation and never Google\'s',
+    tc.length === 1 && tc[0].label === 'verify:cross-review:codex' && tc[0].prompt.split('\n')[0] === 'VENDOR=codex' &&
+    tc[0].prompt.includes(ATTEST) && !tc[0].prompt.includes(ATTEST_AGY) && Object.keys(t.result.crossReview.findings).join() === 'codex')
+}
+
+// ---- Scenario 85: report.external is keyed by the external vendors in play only — the
+// plan-level vendor alone puts agy in play; an all-Claude plan has none.
+{
+  const p = await run(
+    { vendor: 'agy', subtasks: [LV('k', 'builder', ['k.js'], { vendor: 'claude' })], checks: ['make test'], review: 'never' },
+    { 'builder:': ['did k'], ...GREEN })
+  chk('S85: plan-level vendor agy with every subtask on claude → external keyed agy only, nothing routed',
+    JSON.stringify(p.result.external) === JSON.stringify({ agy: { routed: [], ranExternally: [], returnedToClaude: [], refused: [], unavailable: [] } }))
+  const c = await run(
+    { vendor: 'codex', subtasks: [LV('k', 'builder', ['k.js'], { vendor: 'claude' })], checks: ['make test'], review: 'never' },
+    { 'builder:': ['did k'], ...GREEN })
+  chk('S85: …the same with codex → keyed codex only (no agy entry for a codex plan)',
+    JSON.stringify(c.result.external) === JSON.stringify({ codex: { routed: [], ranExternally: [], returnedToClaude: [], refused: [], unavailable: [] } }))
 }
 
 console.log('')
