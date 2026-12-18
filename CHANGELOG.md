@@ -8,7 +8,22 @@ for the current check catalog.
 
 Trigger: the Wave 30 deferred item (2): agy builds through `ext-run.sh` and `triage-external`
 (31a), then `triage-exec` plans it (31b); `triage-compare` / `triage-parity` still plan only
-`claude|codex`. Commits: 1707be7 (31a); 31b uncommitted at the time of writing.
+`claude|codex`. Commits: 1707be7 (31a), 9cec16d (31b); PR #44, merge 8b9988d (CI strict mutate: 445 killed,
+0 survived on macOS + ubuntu). Follow-up (branch wave31b-agy-wording): `triage.md`, the
+`triage-plan` skill and `AGENTS.md` name agy as a plan vendor (no `danger`/`top`/max effort,
+outside the bake-off pool).
+
+**Wave 31c — wrapper command blocks are vendor-neutral** (same follow-up branch). The first live
+`triage-exec` run with an agy subtask after the sync (run wf_803053e1-861, 2026-12-18) was
+REFUSED by `ext-run.sh` (exit 3, nothing left the machine) and re-ran on Claude: the Haiku
+wrapper applied only half of `triage-external.md`'s "`X` in place of `Y`" instruction
+(`--vendor agy` with `CODEX_BOUNDARY_CLEARED=1`). Cause: the command block was the codex command
+and agy a prose substitution; AGB13 rendered it with a perfect substituter. Fix: step 6 of
+`agents/triage-external.md` and step 4 of `agents/triage-cross-reviewer.md` now read
+`<ATTEST>=1 … --vendor <VENDOR>` with an explicit per-vendor map; AGB13 renders from that map;
+mutation 455 re-anchored (block hard-codes `--vendor codex`), 471 new (map gives agy the codex
+variable). Check counts unchanged (ext-run 393). Not covered by a test: whether a real Haiku
+wrapper fills the placeholders (one hand-run, see PROJECT_MEMORY).
 
 **Wave 31b — triage-exec plans agy** (`workflows/triage-exec.js`; `triage-compare.js`,
 `triage-parity.js`, `ext-run.sh` and the agent files untouched):

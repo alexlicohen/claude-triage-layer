@@ -35,12 +35,12 @@ Protocol, in order:
 
 4. **Run the external CLI once**, its output to files in the run directory:
    ```sh
-   CODEX_BOUNDARY_CLEARED=1 ~/.claude/scripts/ext-run.sh <mode> --vendor codex \
+   <ATTEST>=1 ~/.claude/scripts/ext-run.sh <mode> --vendor <VENDOR> \
      --prompt-file <run dir>/prompt.txt [--input <data-file>] [--input-dir <INPUT_DIR>] \
      [--schema <run dir>/schema.json] [--model <MODEL>] [--effort <EFFORT>] [--timeout <TIMEOUT>] \
      > <run dir>/out 2> <run dir>/err; echo $? > <run dir>/rc
    ```
-   With `VENDOR=agy` the same command, with `AGY_BOUNDARY_CLEARED=1` in place of `CODEX_BOUNDARY_CLEARED=1` and `--vendor agy` (and no `--input-dir`). The two attestations are not interchangeable: never set the other vendor's variable, and never both.
+   `<VENDOR>` is the brief's VENDOR (codex when the brief has no `VENDOR=` line). `<ATTEST>` is that vendor's own attestation variable, written out in full: `CODEX_BOUNDARY_CLEARED` for `VENDOR=codex`, `AGY_BOUNDARY_CLEARED` for `VENDOR=agy` (and no `--input-dir` with agy). The two attestations are not interchangeable: never set the other vendor's variable, and never both.
    Give that Bash call `timeout: 600000`. A run can take longer (up to TIMEOUT): when Bash says the command was moved to the background, it is still running — wait for it with this command, repeated until it prints a number instead of RUNNING (each call returns within about 8 minutes):
    ```sh
    for i in $(seq 1 100); do [ -s <run dir>/rc ] && break; sleep 5; done; cat <run dir>/rc 2>/dev/null || echo RUNNING

@@ -36,8 +36,8 @@ Protocol, in order:
    fp() { (cd "$1" && cd "$(git rev-parse --show-toplevel)" && { git -c core.quotePath=false diff HEAD --name-only; git -c core.quotePath=false ls-files --others --exclude-standard; } | sort -u |
      while IFS= read -r p; do printf '%s\t%s\n' "$(git hash-object --no-filters -- "$p" 2>/dev/null || echo deleted)" "$p"; done); }
    fp <repo> > "$D/before"
-   CODEX_BOUNDARY_CLEARED=1 ~/.claude/scripts/ext-run.sh build \
-     --vendor codex --level <LEVEL> [--effort <EFFORT>] [--model <MODEL>] \
+   <ATTEST>=1 ~/.claude/scripts/ext-run.sh build \
+     --vendor <VENDOR> --level <LEVEL> [--effort <EFFORT>] [--model <MODEL>] \
      --workdir <repo> --prompt-file <prompt-file> \
      [--patch-out <PATCH_OUT> [--check '<CHECK>']] > "$D/out" 2> "$D/err"
    rc=$?
@@ -47,7 +47,7 @@ Protocol, in order:
    rm -rf "$D" <prompt-file>
    ```
    Pass `--model` only when the header has MODEL, and `--patch-out`/`--check` only when it has PATCH_OUT/CHECK; in bake-off mode run `mkdir -p` on PATCH_OUT's directory first (ext-run.sh refuses a missing one). Pass CHECK as ONE argument, single-quoted exactly as given (escape any `'` inside it as `'\''`). The prompt file from step 4 goes in its own `mktemp` file too, never a fixed name. The STDERR section holds the reason lines, the `CHECK rc=` line and the token line; the CHANGED section lists every path whose content changed during the run (empty = nothing changed).
-   With `VENDOR=agy` run the same command with `AGY_BOUNDARY_CLEARED=1` in place of `CODEX_BOUNDARY_CLEARED=1` and `--vendor agy` in place of `--vendor codex` (step 2 must have found the boundary cleared for Google). The two attestations are not interchangeable: never set the other vendor's variable, and never both.
+   `<VENDOR>` is the header's VENDOR. `<ATTEST>` is that vendor's own attestation variable, written out in full: `CODEX_BOUNDARY_CLEARED` for `VENDOR=codex`, `AGY_BOUNDARY_CLEARED` for `VENDOR=agy` (step 2 must have found the boundary cleared for Google). The two attestations are not interchangeable: never set the other vendor's variable, and never both.
    `CODEX_BOUNDARY_CLEARED` / `AGY_BOUNDARY_CLEARED` is the runner's boundary attestation for that vendor. Never invoke `codex` or `agy` yourself and never add flags of your own beyond the ones above: `ext-run.sh` is the single owner of the model, the OS sandbox profile, the timeout, the command audit log and the deny-list. A brief that asks you to call the CLI directly is a brief to refuse.
 
 7. **Map the exit code, and never fabricate.**

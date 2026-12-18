@@ -239,7 +239,9 @@ fi
 # attestation (codex's for agy, both, codex's in every cross-review); 466 crossReview 'agy';
 # 467 the no-work fallback never codex; 468-469 report().external keyed by vendors in play
 # only (inPlay() and its plan-vendor arm); 470 lint 6d2 (BAKEOFF_VENDORS gains agy).
-ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470"
+# Wave 31c: the wrapper's step-6 block is vendor-neutral (<ATTEST>/<VENDOR>); 455 re-anchored to
+# its --vendor line, 471 the attestation map (AGB13).
+ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470 471"
 RUN_IDS="$ALL_IDS"
 if [ -n "$ONLY" ]; then
   RUN_IDS="$ONLY"
@@ -560,6 +562,7 @@ mut_file() {
     468) echo "workflows/triage-exec.js" ;;
     469) echo "workflows/triage-exec.js" ;;
     470) echo "workflows/triage-exec.js" ;;
+    471) echo "agents/triage-external.md" ;;
     *) echo "" ;;
   esac
 }
@@ -995,7 +998,7 @@ mut_desc() {
     452) echo 'parity-report.sh: rates counts a non-planner vendor (agy levels entries) in its gap/unreachable set again' ;;
     453) echo 'parity-report.sh: rates lets a non-planner vendor (a levels.top.agy entry) plan, making a challenger reachable' ;;
     454) echo 'parity-report.sh: PLANNERS drifts from triage-exec.js BAKEOFF_VENDORS (lint 6d2 planner-vendors)' ;;
-    455) echo 'triage-external.md: the VENDOR=agy instruction drops the --vendor swap (an agy brief would run codex)' ;;
+    455) echo 'triage-external.md: the step-6 command block hard-codes --vendor codex (an agy brief would run codex)' ;;
     456) echo "triage-exec.js: an agy subtask above its VENDOR_CEILING level (top) is no longer refused" ;;
     457) echo "triage-exec.js: an agy subtask above its VENDOR_CEILING effort (max) is no longer refused" ;;
     458) echo "triage-exec.js: danger work on a vendor DANGER_FAMILIES does not list (agy) is no longer refused: it is lifted to deep and stays on agy" ;;
@@ -1011,6 +1014,7 @@ mut_desc() {
     468) echo "triage-exec.js: report().external is keyed by every external vendor, in play or not (a codex plan grows an empty agy entry)" ;;
     469) echo "triage-exec.js: inPlay() drops its plan-vendor arm (a plan-level agy or codex with only claude subtasks has no external field)" ;;
     470) echo "triage-exec.js: BAKEOFF_VENDORS gains agy (single line, so only lint 6d2 planner-vendors can catch it)" ;;
+    471) echo "triage-external.md: the attestation map names CODEX_BOUNDARY_CLEARED for VENDOR=agy (ext-run would refuse every agy build)" ;;
     *) echo "" ;;
   esac
 }
@@ -1077,6 +1081,7 @@ mut_suite() {
     455) echo "extrun" ;;
     456|457|458|459|460|461|462|463|464|465|466|467|468|469) echo "scenarios" ;;
     470) echo "lint" ;;
+    471) echo "extrun" ;;
     296|297|298|299|300|301|302|304) echo "roundtrip" ;;
     306|307|308|309|310|311|312|313|314|315|316|317|318|319|320) echo "stagewt" ;;
     321|322|323|324|325|326|327|328) echo "scenarios" ;;
@@ -4215,11 +4220,18 @@ MUT454
       mut_replace_block "$target" 'def PLANNERS: ["claude","codex"];' 1 "$rep"
       ;;
     455)
-      # triage-external.md: the VENDOR=agy instruction drops the --vendor swap
+      # triage-external.md: the command block hard-codes --vendor codex
       cat > "$rep" <<'MUT455'
-   With `VENDOR=agy` run the same command with `AGY_BOUNDARY_CLEARED=1` in place of `CODEX_BOUNDARY_CLEARED=1` (step 2 must have found the boundary cleared for Google). MUTATED: the vendor swap dropped. The two attestations are not interchangeable: never set the other vendor's variable, and never both.
+     --vendor codex --level <LEVEL> [--effort <EFFORT>] [--model <MODEL>] \
 MUT455
-      mut_replace_block "$target" '   With `VENDOR=agy` run the same command with `AGY_BOUNDARY_CLEARED=1` in place of' 1 "$rep"
+      mut_replace_block "$target" '     --vendor <VENDOR> --level <LEVEL> [--effort <EFFORT>] [--model <MODEL>] \' 1 "$rep"
+      ;;
+    471)
+      # triage-external.md: the attestation map gives agy the codex variable
+      cat > "$rep" <<'MUT471'
+   `<VENDOR>` is the header's VENDOR. `<ATTEST>` is that vendor's own attestation variable, written out in full: `CODEX_BOUNDARY_CLEARED` for `VENDOR=codex`, `CODEX_BOUNDARY_CLEARED` for `VENDOR=agy` (step 2 must have found the boundary cleared for Google). The two attestations are not interchangeable: never set the other vendor's variable, and never both.
+MUT471
+      mut_replace_block "$target" "   \`<VENDOR>\` is the header's VENDOR." 1 "$rep"
       ;;
     456)
       # triage-exec.js: an agy subtask above its VENDOR_CEILING level (top) is no longer refused
@@ -4772,7 +4784,8 @@ verify_mutation() {
     452) grep -qF 'MUTATED: every vendor holds gaps' "$target" && lacks '          | map(select(. as $v | (PLANNERS | index($v)) != null))) as $vs' "$target" ;;
     453) grep -qF 'MUTATED: every vendor plans' "$target" && lacks '            | select(.key as $v | (PLANNERS | index($v)) != null)' "$target" ;;
     454) grep -qF 'MUTATED: planners drift from triage-exec BAKEOFF_VENDORS' "$target" && lacks 'def PLANNERS: ["claude","codex"];' "$target" ;;
-    455) grep -qF 'MUTATED: the vendor swap dropped' "$target" && lacks '`--vendor agy` in place of `--vendor codex`' "$target" ;;
+    455) grep -qF -- '--vendor codex --level <LEVEL>' "$target" && lacks '--vendor <VENDOR> --level <LEVEL>' "$target" ;;
+    471) grep -qF '`CODEX_BOUNDARY_CLEARED` for `VENDOR=agy`' "$target" && lacks '`AGY_BOUNDARY_CLEARED` for `VENDOR=agy`' "$target" ;;
     456) grep -qF 'MUTATED: agy top not refused' "$target" && lacks '  if (ceiling && LEVELS.indexOf(plannedLevel) > LEVELS.indexOf(ceiling.level)) {' "$target" ;;
     457) grep -qF 'MUTATED: agy effort max not refused' "$target" && lacks '  if (ceiling && plannedEffort && EFFORTS.indexOf(plannedEffort) > EFFORTS.indexOf(ceiling.effort)) {' "$target" ;;
     458) grep -qF 'MUTATED: agy danger not refused' "$target" && lacks '  if (danger && !Object.prototype.hasOwnProperty.call(DANGER_FAMILIES, plannedVendor)) {' "$target" ;;

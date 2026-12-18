@@ -684,7 +684,7 @@ macOS a probe that writes the worktree (applied) while writes to the real repo a
 `$HOME`, the real `~/.gemini`, the keychains (link and real path), a path outside `$HOME` and the
 hidden `.git` are denied, and a repo outside `$HOME` is unreadable. AGB13–AGB13d run the wrapper
 seam: `agents/triage-external.md` step 6's own command block, rendered for `VENDOR=agy` from the
-"`X` in place of `Y`" pairs that step names, against the stub — RC and the CHANGED section (edit:
+`<VENDOR>` and the "`X` for `VENDOR=v`" attestation map that step names, against the stub — RC and the CHANGED section (edit:
 exactly the two changed paths; no change and status ERROR: empty), and the step-9 reply built
 from them read by triage-exec.js's own `classifyBuild()` (work; with `CHANGED FILES: none`, not).
 `qc/mutate.sh` proves the confinement and audit
