@@ -511,6 +511,22 @@ chk "RA9 Wilson 95% upper bounds reuse the one formula: 5/10 = 0.7634, 0/10 = 0.
   '[ "$(g deep codex gpt-6-sol medium ".wilsonUB * 10000 | round")" = 7634 ] && [ "$(g deep codex gpt-6-luna low ".wilsonUB * 10000 | round")" = 2775 ] &&
    [ "$(g deep claude claude-sonnet-5 high ".wilsonUB * 10000 | round")" = 10000 ]'
 
+# RA10 (Wave 31): levels entries of a vendor no bake-off plans (agy: outside triage-exec's
+# BAKEOFF_VENDORS) change no rate — not as a gap (n=0 forever), not as a planner that makes a
+# challenger reachable, not as an "unreachable" note. Compared with the same ledger on
+# the agy-free tiers file.
+jq '.levels.builder.agy = {"model": "gemini-fx-builder", "effort": "medium"} | .levels.deep.agy = {"model": "gemini-fx-deep", "effort": "high"}' "$TIERS" > "$T/tiers-agy.json"
+jq '.levels.top.agy = {"model": "gemini-fx-top", "effort": "xhigh"}' "$T/tiers-agy.json" > "$T/tiers-agy-top.json"
+run_pr rates --json --tiers "$TIERS" --ledger "$SETTLED"
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+RA10_BASE=$(printf '%s' "$OUT" | jq -c .levels)
+run_pr rates --json --tiers "$T/tiers-agy.json" --ledger "$SETTLED"
+chk "RA10 agy levels entries at builder/deep: the settled builder still maintains, and every level's state, rate and reason equal the agy-free run (no agy gap or note)" \
+  '[ "$RC" -eq 0 ] && [ "$(rstate builder)" = "maintain:0.05" ] && [ "$(printf "%s" "$OUT" | jq -c .levels)" = "$RA10_BASE" ] && ! printf "%s" "$OUT" | jq -r ".levels[].reason" | grep -q "agy\|gemini"'
+run_pr rates --json --tiers "$T/tiers-agy-top.json" --ledger "$T/none.jsonl"
+chk "RA10b ...and a levels.top.agy entry is no planner either: top stays unsampleable (its codex challenger IS the codex incumbent), with the agy-free reason" \
+  '[ "$RC" -eq 0 ] && [ "$(rstate top)" = "unsampleable:0" ] && ! rwhy top | grep -q "agy\|gemini" && rwhy top | grep -q "runFable" && rwhy top | grep -q "claude claude-fable-5-1@xhigh, codex gpt-6-astra@xhigh$"'
+
 # --- MV: model-version tracking — modelId per candidate, alias history, backfill,
 # grouping by concrete id, family cheapness, the history view -------------------
 chk "MV0 the shipped tiers pin concrete Claude ids (no alias left at levels.*.claude)" \

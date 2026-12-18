@@ -225,7 +225,21 @@ fi
 # gates (428 sign-in, 429 status, 430 empty response, 431 rc, 432 no result, 433-435 the read gate),
 # its audit log (436 written, 437 no tool parameter but CommandLine/Path) and the argv cap (438).
 # 441: lint check 7 catches a hard-coded gemini-* id.
-ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 412 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447"
+# Wave 31 (agy build worker): 412 (build --vendor agy refused up front) was retired with that
+# refusal; 435 re-anchored to the read gate's new condition line. 448 covers --level top refused
+# for agy in code, 449 the agy read gate's build-mode exemption, 450 lint 6c2 (agy never in
+# triage-exec.js DANGER_FAMILIES), 451 triage-tiers.sh's agy column. 452-453: parity-report.sh
+# rates counts only PLANNERS vendors (452 as gaps, 453 as planners), 454 lint 6d2 (PLANNERS equals
+# triage-exec.js VENDORS), 455 triage-external.md's VENDOR=agy substitution pairs (the AGB13 seam).
+# Wave 31b (agy as a triage-exec plan and cross-review vendor): 86 re-anchored to inPlay()'s
+# bake-off arm, 170 to the per-vendor attestation line; 454 now names BAKEOFF_VENDORS (6d2's owner).
+# 456-459 cover the entry refusals (agy above its VENDOR_CEILING level / effort, danger work off
+# a DANGER_FAMILIES vendor, judged on the subtask's own vendor); 460-462 the bake-off pool (an
+# agy subtask never sampled, agy never in challengerMix / challengers); 463-465 the per-vendor
+# attestation (codex's for agy, both, codex's in every cross-review); 466 crossReview 'agy';
+# 467 the no-work fallback never codex; 468-469 report().external keyed by vendors in play
+# only (inPlay() and its plan-vendor arm); 470 lint 6d2 (BAKEOFF_VENDORS gains agy).
+ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470"
 RUN_IDS="$ALL_IDS"
 if [ -n "$ONLY" ]; then
   RUN_IDS="$ONLY"
@@ -525,7 +539,27 @@ mut_file() {
     401|402|403|404|405|406|407) echo "scripts/ext-run.sh" ;;
     408|409) echo "workflows/triage-exec.js" ;;
     410|411) echo "scripts/ext-run.sh" ;;
-    412|413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|441|442|443|444|445|446|447) echo "scripts/ext-run.sh" ;;
+    413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|441|442|443|444|445|446|447) echo "scripts/ext-run.sh" ;;
+    448|449) echo "scripts/ext-run.sh" ;;
+    450) echo "workflows/triage-exec.js" ;;
+    451) echo "scripts/triage-tiers.sh" ;;
+    452|453|454) echo "scripts/parity-report.sh" ;;
+    455) echo "agents/triage-external.md" ;;
+    456) echo "workflows/triage-exec.js" ;;
+    457) echo "workflows/triage-exec.js" ;;
+    458) echo "workflows/triage-exec.js" ;;
+    459) echo "workflows/triage-exec.js" ;;
+    460) echo "workflows/triage-exec.js" ;;
+    461) echo "workflows/triage-exec.js" ;;
+    462) echo "workflows/triage-exec.js" ;;
+    463) echo "workflows/triage-exec.js" ;;
+    464) echo "workflows/triage-exec.js" ;;
+    465) echo "workflows/triage-exec.js" ;;
+    466) echo "workflows/triage-exec.js" ;;
+    467) echo "workflows/triage-exec.js" ;;
+    468) echo "workflows/triage-exec.js" ;;
+    469) echo "workflows/triage-exec.js" ;;
+    470) echo "workflows/triage-exec.js" ;;
     *) echo "" ;;
   esac
 }
@@ -919,7 +953,6 @@ mut_desc() {
     409) echo "triage-exec.js: the invalid-JSON diagnosis drops the string's length and tail" ;;
     410) echo "ext-run.sh: codex_invoke drops -c web_search=\"disabled\" outside verify (codex's web tool back at its default)" ;;
     411) echo "ext-run.sh: codex_invoke passes -c web_search=\"disabled\" in verify too (verify loses live search)" ;;
-    412) echo 'ext-run.sh: build --vendor agy is no longer refused up front (agy reaches tiers/staging for a write mode)' ;;
     413) echo 'ext-run.sh: vendor_model_ok lets agy run any vendor'\''s model (gpt-*/codex-* accepted for agy)' ;;
     414) echo 'ext-run.sh: an effort-suffixed agy slug (gemini-x-high) is accepted (the effort becomes ambiguous)' ;;
     415) echo 'ext-run.sh: an agy run keeps the codex attestation'\''s BOUNDARY_OK (CODEX_BOUNDARY_CLEARED=1 clears agy)' ;;
@@ -955,6 +988,29 @@ mut_desc() {
     445) echo 'ext-run.sh: codex reads AGY_DENY_REPOS too (codex behaviour changes)' ;;
     446) echo 'ext-run.sh: agy takes --input-dir again (a review snapshot of an .agy-deny tree reaches agy)' ;;
     447) echo 'ext-run.sh: the unified-login marker is never mirrored into agy'\''s HOME (a migrated sign-in finds no credentials)' ;;
+    448) echo 'ext-run.sh: --level top is no longer refused for agy (a levels.top.agy entry would run agy at the top rung)' ;;
+    449) echo 'ext-run.sh: the agy read gate applies in build mode too (an agy build with --input that read nothing through a tool is voided)' ;;
+    450) echo 'triage-exec.js: DANGER_FAMILIES lists agy (danger work could run on agy; lint 6c2)' ;;
+    451) echo 'triage-tiers.sh: the agy column of the level table is always empty (levels.*.agy invisible to the planner)' ;;
+    452) echo 'parity-report.sh: rates counts a non-planner vendor (agy levels entries) in its gap/unreachable set again' ;;
+    453) echo 'parity-report.sh: rates lets a non-planner vendor (a levels.top.agy entry) plan, making a challenger reachable' ;;
+    454) echo 'parity-report.sh: PLANNERS drifts from triage-exec.js BAKEOFF_VENDORS (lint 6d2 planner-vendors)' ;;
+    455) echo 'triage-external.md: the VENDOR=agy instruction drops the --vendor swap (an agy brief would run codex)' ;;
+    456) echo "triage-exec.js: an agy subtask above its VENDOR_CEILING level (top) is no longer refused" ;;
+    457) echo "triage-exec.js: an agy subtask above its VENDOR_CEILING effort (max) is no longer refused" ;;
+    458) echo "triage-exec.js: danger work on a vendor DANGER_FAMILIES does not list (agy) is no longer refused: it is lifted to deep and stays on agy" ;;
+    459) echo "triage-exec.js: the agy ceiling is judged on args.vendor before the subtask's own vendor (a codex top subtask in an agy plan is refused)" ;;
+    460) echo "triage-exec.js: bakeoffPick() samples an agy-planned subtask (agy enters the bake-off pool as a planner)" ;;
+    461) echo "triage-exec.js: tuning.challengerMix may name agy (agy as a bake-off challenger vendor)" ;;
+    462) echo "triage-exec.js: tuning.challengers may name agy (agy as a bake-off challenger)" ;;
+    463) echo "triage-exec.js: every triage-external brief carries codex's attestation, an agy brief included (not cleared for Google)" ;;
+    464) echo "triage-exec.js: a triage-external brief carries both attestations (its vendor's and codex's)" ;;
+    465) echo "triage-exec.js: the cross-review brief carries codex's attestation for every vendor (agy included)" ;;
+    466) echo "triage-exec.js: crossReview 'agy' spawns the codex cross-reviewer" ;;
+    467) echo "triage-exec.js: an agy run with no work falls back to codex instead of the same level on Claude" ;;
+    468) echo "triage-exec.js: report().external is keyed by every external vendor, in play or not (a codex plan grows an empty agy entry)" ;;
+    469) echo "triage-exec.js: inPlay() drops its plan-vendor arm (a plan-level agy or codex with only claude subtasks has no external field)" ;;
+    470) echo "triage-exec.js: BAKEOFF_VENDORS gains agy (single line, so only lint 6d2 planner-vendors can catch it)" ;;
     *) echo "" ;;
   esac
 }
@@ -1012,8 +1068,15 @@ mut_suite() {
     401|402|403|404|405|406|407) echo "extrun" ;;
     408|409) echo "scenarios" ;;
     410|411) echo "extrun" ;;
-    412|413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|442|443|444|445|446|447) echo "extrun" ;;
+    413|414|415|416|417|418|419|420|421|422|423|424|425|426|427|428|429|430|431|432|433|434|435|436|437|438|439|440|442|443|444|445|446|447) echo "extrun" ;;
     441) echo "lint" ;;
+    448|449|451) echo "extrun" ;;
+    450) echo "lint" ;;
+    452|453) echo "parityreport" ;;
+    454) echo "lint" ;;
+    455) echo "extrun" ;;
+    456|457|458|459|460|461|462|463|464|465|466|467|468|469) echo "scenarios" ;;
+    470) echo "lint" ;;
     296|297|298|299|300|301|302|304) echo "roundtrip" ;;
     306|307|308|309|310|311|312|313|314|315|316|317|318|319|320) echo "stagewt" ;;
     321|322|323|324|325|326|327|328) echo "scenarios" ;;
@@ -1781,11 +1844,11 @@ MUT85
       mut_replace_block "$target" '  const rate = fromRates ? bo.rates[st.level] : bo.tuning.sampleRate' 1 "$rep"
       ;;
     86)
-      # triage-exec.js report(): the bake-off arm of externalInPlay is dropped.
+      # triage-exec.js inPlay(): the bake-off arm (an applied external patch) is dropped.
       cat > "$rep" <<'MUT86'
     false // MUTATED: applied external bake-off patch not in play
 MUT86
-      mut_replace_block "$target" '    bakeoffs.some(b => { const v = appliedVendor(b); return v !== null && isExternal(v) })' 1 "$rep"
+      mut_replace_block "$target" '    bakeoffs.some(b => appliedVendor(b) === v)' 1 "$rep"
       ;;
     87)
       # parity-report.sh report: the group key collapses modelId back to model.
@@ -2082,7 +2145,7 @@ MUT221
       cat > "$rep" <<'MUT170'
       out = await agent(`${externalHeader(step)}\n\n${prompt}`, // MUTATED: attestation dropped
 MUT170
-      mut_replace_block "$target" 'out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION}\n\n${prompt}`,' 1 "$rep"
+      mut_replace_block "$target" 'out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,' 1 "$rep"
       ;;
     171)
       # triage-exec.js: classifyExternal() reads only the reply's first line.
@@ -3852,13 +3915,6 @@ MUT410
 MUT411
       mut_replace_block "$target" "    set -- \"\$@\" -c 'web_search=\"live\"'" 1 "$rep"
       ;;
-    412)
-      # ext-run.sh: build --vendor agy is no longer refused up front (agy reaches tiers/staging for a write mode)
-      cat > "$rep" <<'MUT412'
-if false; then # MUTATED: agy build not refused
-MUT412
-      mut_replace_block "$target" 'if [ "$VENDOR" = agy ] && mode_writes "$MODE"; then' 1 "$rep"
-      ;;
     413)
       # ext-run.sh: vendor_model_ok lets agy run any vendor's model (gpt-*/codex-* accepted for agy)
       cat > "$rep" <<'MUT413'
@@ -4018,7 +4074,7 @@ MUT434
       cat > "$rep" <<'MUT435'
   if false; then # MUTATED: agy read gate never fails
 MUT435
-      mut_replace_block "$target" '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then' 1 "$rep"
+      mut_replace_block "$target" '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then' 1 "$rep"
       ;;
     436)
       # ext-run.sh: agy runs are not audited
@@ -4104,6 +4160,172 @@ MUT446
   if false; then # MUTATED: no unified-login marker
 MUT447
       mut_replace_block "$target" '  if [ -e "$HOME_P/.gemini/antigravity-unified-session" ]; then' 1 "$rep"
+      ;;
+    448)
+      # ext-run.sh: --level top is no longer refused for agy (a levels.top.agy entry would run agy at the top rung)
+      cat > "$rep" <<'MUT448'
+  if false; then # MUTATED: agy top level not refused
+MUT448
+      mut_replace_block "$target" '  if [ "$VENDOR" = agy ] && [ "$LEVEL" = top ]; then' 1 "$rep"
+      ;;
+    449)
+      # ext-run.sh: the agy read gate applies in build mode too
+      cat > "$rep" <<'MUT449'
+  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then # MUTATED: agy read gate in build mode too
+MUT449
+      mut_replace_block "$target" '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then' 1 "$rep"
+      ;;
+    450)
+      # triage-exec.js: DANGER_FAMILIES lists agy (the line keeps its single-line shape, so
+      # lint 6c still parses it and only 6c2 can catch it)
+      cat > "$rep" <<'MUT450'
+// MUTATED: agy in the danger floor
+const DANGER_FAMILIES = { claude: ['opus', 'fable'], codex: ['astra'], agy: ['carbon'] }
+MUT450
+      mut_replace_block "$target" "const DANGER_FAMILIES = { claude: ['opus', 'fable'], codex: ['astra'] }" 1 "$rep"
+      ;;
+    451)
+      # triage-tiers.sh: the agy column of the level table is always empty
+      cat > "$rep" <<'MUT451'
+  jq -r "$CELL"' .levels | to_entries[] | [.key, (.value.claude | cell), (.value.codex | cell), "-"] | @tsv' "$TIERS" # MUTATED: agy column always empty
+MUT451
+      mut_replace_block "$target" '  jq -r "$CELL"'\'' .levels | to_entries[] | [.key, (.value.claude | cell), (.value.codex | cell), (.value.agy | cell)] | @tsv'\'' "$TIERS"' 1 "$rep"
+      ;;
+    452)
+      # parity-report.sh: rates counts a non-planner vendor (agy levels entries) in its gap/unreachable set again
+      cat > "$rep" <<'MUT452'
+          ) as $vs # MUTATED: every vendor holds gaps
+MUT452
+      mut_replace_block "$target" '          | map(select(. as $v | (PLANNERS | index($v)) != null))) as $vs' 1 "$rep"
+      ;;
+    453)
+      # parity-report.sh: rates lets a non-planner vendor (a levels.top.agy entry) plan
+      cat > "$rep" <<'MUT453'
+            | select(true) # MUTATED: every vendor plans
+MUT453
+      mut_replace_block "$target" '            | select(.key as $v | (PLANNERS | index($v)) != null)' 1 "$rep"
+      ;;
+    454)
+      # parity-report.sh: PLANNERS drifts from triage-exec.js BAKEOFF_VENDORS (the def keeps
+      # its single-line shape, so only lint 6d2's set comparison can catch it)
+      cat > "$rep" <<'MUT454'
+# MUTATED: planners drift from triage-exec BAKEOFF_VENDORS
+def PLANNERS: ["claude","codex","agy"];
+MUT454
+      mut_replace_block "$target" 'def PLANNERS: ["claude","codex"];' 1 "$rep"
+      ;;
+    455)
+      # triage-external.md: the VENDOR=agy instruction drops the --vendor swap
+      cat > "$rep" <<'MUT455'
+   With `VENDOR=agy` run the same command with `AGY_BOUNDARY_CLEARED=1` in place of `CODEX_BOUNDARY_CLEARED=1` (step 2 must have found the boundary cleared for Google). MUTATED: the vendor swap dropped. The two attestations are not interchangeable: never set the other vendor's variable, and never both.
+MUT455
+      mut_replace_block "$target" '   With `VENDOR=agy` run the same command with `AGY_BOUNDARY_CLEARED=1` in place of' 1 "$rep"
+      ;;
+    456)
+      # triage-exec.js: an agy subtask above its VENDOR_CEILING level (top) is no longer refused
+      cat > "$rep" <<'MUT456'
+  if (false) { // MUTATED: agy top not refused
+MUT456
+      mut_replace_block "$target" '  if (ceiling && LEVELS.indexOf(plannedLevel) > LEVELS.indexOf(ceiling.level)) {' 1 "$rep"
+      ;;
+    457)
+      # triage-exec.js: an agy subtask above its VENDOR_CEILING effort (max) is no longer refused
+      cat > "$rep" <<'MUT457'
+  if (false) { // MUTATED: agy effort max not refused
+MUT457
+      mut_replace_block "$target" '  if (ceiling && plannedEffort && EFFORTS.indexOf(plannedEffort) > EFFORTS.indexOf(ceiling.effort)) {' 1 "$rep"
+      ;;
+    458)
+      # triage-exec.js: danger work on a vendor DANGER_FAMILIES does not list (agy) is no longer refused: it is lifted to deep and stays on agy
+      cat > "$rep" <<'MUT458'
+  if (false) { // MUTATED: agy danger not refused
+MUT458
+      mut_replace_block "$target" '  if (danger && !Object.prototype.hasOwnProperty.call(DANGER_FAMILIES, plannedVendor)) {' 1 "$rep"
+      ;;
+    459)
+      # triage-exec.js: the agy ceiling is judged on args.vendor before the subtask's own vendor (a codex top subtask in an agy plan is refused)
+      cat > "$rep" <<'MUT459'
+  const ceiling = VENDOR_CEILING[planVendor || plannedVendor] // MUTATED: judged on args.vendor first
+MUT459
+      mut_replace_block "$target" '  const ceiling = VENDOR_CEILING[plannedVendor]' 1 "$rep"
+      ;;
+    460)
+      # triage-exec.js: bakeoffPick() samples an agy-planned subtask (agy enters the bake-off pool as a planner)
+      cat > "$rep" <<'MUT460'
+  // MUTATED: agy subtasks sampled
+MUT460
+      mut_replace_block "$target" '  if (!BAKEOFF_VENDORS.includes(st.vendor)) return { skip: `${st.vendor}-outside-bakeoff-pool` }' 1 "$rep"
+      ;;
+    461)
+      # triage-exec.js: tuning.challengerMix may name agy (agy as a bake-off challenger vendor)
+      cat > "$rep" <<'MUT461'
+  if (!isObj(t.challengerMix) || !Object.entries(t.challengerMix).every(([v, s]) => VENDORS.includes(v) && isNum(s) && s >= 0 && s <= 1)) { // MUTATED: challengerMix takes agy
+MUT461
+      mut_replace_block "$target" '  if (!isObj(t.challengerMix) || !Object.entries(t.challengerMix).every(([v, s]) => BAKEOFF_VENDORS.includes(v) && isNum(s) && s >= 0 && s <= 1)) {' 1 "$rep"
+      ;;
+    462)
+      # triage-exec.js: tuning.challengers may name agy (agy as a bake-off challenger)
+      cat > "$rep" <<'MUT462'
+      Object.entries(byV).every(([v, list]) => VENDORS.includes(v) && Array.isArray(list) && // MUTATED: challengers take agy
+MUT462
+      mut_replace_block "$target" '      Object.entries(byV).every(([v, list]) => BAKEOFF_VENDORS.includes(v) && Array.isArray(list) &&' 1 "$rep"
+      ;;
+    463)
+      # triage-exec.js: every triage-external brief carries codex's attestation, an agy brief included (not cleared for Google)
+      cat > "$rep" <<'MUT463'
+      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION.codex}\n\n${prompt}`, // MUTATED: codex attestation for every vendor
+MUT463
+      mut_replace_block "$target" '      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,' 1 "$rep"
+      ;;
+    464)
+      # triage-exec.js: a triage-external brief carries both attestations (its vendor's and codex's)
+      cat > "$rep" <<'MUT464'
+      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n${BOUNDARY_ATTESTATION.codex}\n\n${prompt}`, // MUTATED: both attestations
+MUT464
+      mut_replace_block "$target" '      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,' 1 "$rep"
+      ;;
+    465)
+      # triage-exec.js: the cross-review brief carries codex's attestation for every vendor (agy included)
+      cat > "$rep" <<'MUT465'
+    `Cross-vendor review of the working-tree diff in this repo. ${BOUNDARY_ATTESTATION.codex}\n` + // MUTATED: codex attestation in every cross-review
+MUT465
+      mut_replace_block "$target" '    `Cross-vendor review of the working-tree diff in this repo. ${BOUNDARY_ATTESTATION[v]}\n` +' 1 "$rep"
+      ;;
+    466)
+      # triage-exec.js: crossReview 'agy' spawns the codex cross-reviewer
+      cat > "$rep" <<'MUT466'
+const CROSS_REVIEW_VENDORS = { codex: ['codex'], agy: ['codex'] } // MUTATED: agy cross-review runs codex
+MUT466
+      mut_replace_block "$target" 'const CROSS_REVIEW_VENDORS = { codex: ['"'"'codex'"'"'], agy: ['"'"'agy'"'"'] }' 1 "$rep"
+      ;;
+    467)
+      # triage-exec.js: an agy run with no work falls back to codex instead of the same level on Claude
+      cat > "$rep" <<'MUT467'
+    const onClaude = { level: step.level, vendor: step.vendor === 'agy' ? 'codex' : 'claude', effort: step.effort } // MUTATED: agy falls back to codex
+MUT467
+      mut_replace_block "$target" '    const onClaude = { level: step.level, vendor: '"'"'claude'"'"', effort: step.effort }' 1 "$rep"
+      ;;
+    468)
+      # triage-exec.js: report().external is keyed by every external vendor, in play or not (a codex plan grows an empty agy entry)
+      cat > "$rep" <<'MUT468'
+  for (const v of VENDORS.filter(isExternal)) { // MUTATED: every external vendor reported
+MUT468
+      mut_replace_block "$target" '  for (const v of VENDORS.filter(x => isExternal(x) && inPlay(x))) {' 1 "$rep"
+      ;;
+    469)
+      # triage-exec.js: inPlay() drops its plan-vendor arm (a plan-level agy or codex with only claude subtasks has no external field)
+      cat > "$rep" <<'MUT469'
+  return subtasks.some(st => st.plannedVendor === v || st.vendor === v) || // MUTATED: plan vendor not in play
+MUT469
+      mut_replace_block "$target" '  return planVendor === v || subtasks.some(st => st.plannedVendor === v || st.vendor === v) ||' 1 "$rep"
+      ;;
+    470)
+      # triage-exec.js: BAKEOFF_VENDORS gains agy (single line, so only lint 6d2 planner-vendors can catch it)
+      cat > "$rep" <<'MUT470'
+// MUTATED: agy in the bake-off pool
+const BAKEOFF_VENDORS = ['claude', 'codex', 'agy']
+MUT470
+      mut_replace_block "$target" 'const BAKEOFF_VENDORS = ['"'"'claude'"'"', '"'"'codex'"'"']' 1 "$rep"
       ;;
     *)
       return 1
@@ -4203,7 +4425,7 @@ verify_mutation() {
     83) grep -qF 'MUTATED: rates CI width ignored' "$target" && ! grep -qF 'elif ($g.wilsonUB - $g.wilsonLB) > $maxWidth' "$target" ;;
     84) grep -qF 'MUTATED: proposal does not force explore' "$target" && ! grep -qF '($proposals[] | select(.level == $L and .vendor == $V)' "$target" ;;
     85) grep -qF 'MUTATED: rates ignored' "$target" && ! grep -qF 'bo.rates[st.level] : bo.tuning.sampleRate' "$target" ;;
-    86) grep -qF 'MUTATED: applied external bake-off patch not in play' "$target" && ! grep -qF 'return v !== null && isExternal(v) })' "$target" ;;
+    86) grep -qF 'MUTATED: applied external bake-off patch not in play' "$target" && lacks '    bakeoffs.some(b => appliedVendor(b) === v)' "$target" ;;
     87) grep -qF 'MUTATED: grouped by model, not modelId' "$target" && ! grep -qF 'group_by([.level, .vendor, .modelId, .effort])' "$target" ;;
     88) grep -qF 'MUTATED: alias boundary exclusive' "$target" && ! grep -qF 'select(.from <= $date)' "$target" ;;
     89) grep -qF 'MUTATED: version-bound cheapness order' "$target" && ! grep -qF '"codex":["luna","sol","astra"]' "$target" ;;
@@ -4252,7 +4474,7 @@ verify_mutation() {
     219) grep -qF 'MUTATED: noFable deep@max retry unmarked' "$target" && ! grep -qF 'if (noFable && ranMax(r)) return {' "$target" ;;
     220) grep -qF 'MUTATED: empty deep@max not stopped' "$target" && ! grep -qF "effort: 'max' } : stopForUser(" "$target" ;;
     221) grep -qF 'MUTATED: needs-user not incomplete' "$target" && ! grep -qF '|| needsUser.size > 0,' "$target" ;;
-    170) grep -qF 'MUTATED: attestation dropped' "$target" && ! grep -qF '\n\n${BOUNDARY_ATTESTATION}\n\n${prompt}`' "$target" ;;
+    170) grep -qF 'MUTATED: attestation dropped' "$target" && lacks '\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`' "$target" ;;
     171) grep -qF 'MUTATED: first line only' "$target" && ! grep -qF '  for (const raw of lines) {' "$target" ;;
     172) grep -qF 'MUTATED: refused not reported' "$target" && ! grep -qF "refused: externalNoWork.filter(n => n.vendor === v && n.kind === 'refused')" "$target" ;;
     173) grep -qF 'MUTATED: reason drops kind' "$target" && ! grep -qF 'reason: `${what} — same level on Claude`' "$target" ;;
@@ -4508,7 +4730,6 @@ verify_mutation() {
     409) grep -qF 'MUTATED: no length or tail' "$target" && lacks 'chars, ending ${JSON.stringify(tail)}' "$target" ;;
     410) grep -qF 'MUTATED: web search left at the default' "$target" && lacks "    set -- \"\$@\" -c 'web_search=\"disabled\"'" "$target" ;;
     411) grep -qF 'MUTATED: web search off in verify too' "$target" && grep -qF -- "-c 'web_search=\"live\"' -c 'web_search=\"disabled\"'" "$target" ;;
-    412) grep -qF 'MUTATED: agy build not refused' "$target" && lacks 'if [ "$VENDOR" = agy ] && mode_writes "$MODE"; then' "$target" ;;
     413) grep -qF 'MUTATED: agy accepts any vendor model' "$target" && lacks '      case "$1" in gemini-*) return 0 ;; esac ;;' "$target" ;;
     414) grep -qF 'MUTATED: effort-suffixed agy slug accepted' "$target" && lacks 'if [ "$VENDOR" = agy ] && agy_effort_suffixed "$MODEL"; then' "$target" ;;
     415) grep -qF 'MUTATED: a codex attestation clears agy' "$target" && lacks '  BOUNDARY_OK=0' "$target" ;;
@@ -4531,7 +4752,7 @@ verify_mutation() {
     432) grep -qF 'MUTATED: no result event passes' "$target" && lacks '  if [ -z "$AGY_RESULT" ]; then' "$target" ;;
     433) grep -qF 'MUTATED: an ACTIVE step counts as a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
     434) grep -qF 'MUTATED: any DONE tool is a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
-    435) grep -qF 'MUTATED: agy read gate never fails' "$target" && lacks '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then' "$target" ;;
+    435) grep -qF 'MUTATED: agy read gate never fails' "$target" && lacks '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then' "$target" ;;
     436) grep -qF 'MUTATED: agy runs unaudited' "$target" && lacks '  [ "$VENDOR" = agy ] && lines=$(agy_audit_lines "$ts")' "$target" ;;
     437) grep -qF 'MUTATED: audit records every tool parameter' "$target" && lacks '         command: (($p.CommandLine // $p.Path) | if type == "string" then .[0:500] else null end)}'\'' 2>/dev/null' "$target" ;;
     438) grep -qF 'MUTATED: no agy argv cap' "$target" && lacks '  if [ "$AGY_PROMPT_BYTES" -gt "$AGY_ARGV_MAX" ]; then' "$target" ;;
@@ -4544,6 +4765,29 @@ verify_mutation() {
     445) grep -qF 'MUTATED: codex reads AGY_DENY_REPOS' "$target" && lacks '    *)   echo "$HARD_DENY_REPOS $CODEX_DENY_REPOS" ;;' "$target" ;;
     446) grep -qF 'MUTATED: agy takes --input-dir' "$target" && lacks 'if [ "$VENDOR" = agy ] && [ ${#INPUT_DIRS[@]} -gt 0 ]; then' "$target" ;;
     447) grep -qF 'MUTATED: no unified-login marker' "$target" && lacks '  if [ -e "$HOME_P/.gemini/antigravity-unified-session" ]; then' "$target" ;;
+    448) grep -qF 'MUTATED: agy top level not refused' "$target" && lacks '  if [ "$VENDOR" = agy ] && [ "$LEVEL" = top ]; then' "$target" ;;
+    449) grep -qF 'MUTATED: agy read gate in build mode too' "$target" && lacks '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then' "$target" ;;
+    450) grep -qF 'MUTATED: agy in the danger floor' "$target" && lacks "const DANGER_FAMILIES = { claude: ['opus', 'fable'], codex: ['astra'] }" "$target" ;;
+    451) grep -qF 'MUTATED: agy column always empty' "$target" && lacks '(.value.codex | cell), (.value.agy | cell)] | @tsv' "$target" ;;
+    452) grep -qF 'MUTATED: every vendor holds gaps' "$target" && lacks '          | map(select(. as $v | (PLANNERS | index($v)) != null))) as $vs' "$target" ;;
+    453) grep -qF 'MUTATED: every vendor plans' "$target" && lacks '            | select(.key as $v | (PLANNERS | index($v)) != null)' "$target" ;;
+    454) grep -qF 'MUTATED: planners drift from triage-exec BAKEOFF_VENDORS' "$target" && lacks 'def PLANNERS: ["claude","codex"];' "$target" ;;
+    455) grep -qF 'MUTATED: the vendor swap dropped' "$target" && lacks '`--vendor agy` in place of `--vendor codex`' "$target" ;;
+    456) grep -qF 'MUTATED: agy top not refused' "$target" && lacks '  if (ceiling && LEVELS.indexOf(plannedLevel) > LEVELS.indexOf(ceiling.level)) {' "$target" ;;
+    457) grep -qF 'MUTATED: agy effort max not refused' "$target" && lacks '  if (ceiling && plannedEffort && EFFORTS.indexOf(plannedEffort) > EFFORTS.indexOf(ceiling.effort)) {' "$target" ;;
+    458) grep -qF 'MUTATED: agy danger not refused' "$target" && lacks '  if (danger && !Object.prototype.hasOwnProperty.call(DANGER_FAMILIES, plannedVendor)) {' "$target" ;;
+    459) grep -qF 'MUTATED: judged on args.vendor first' "$target" && lacks '  const ceiling = VENDOR_CEILING[plannedVendor]' "$target" ;;
+    460) grep -qF 'MUTATED: agy subtasks sampled' "$target" && lacks '  if (!BAKEOFF_VENDORS.includes(st.vendor)) return { skip: `${st.vendor}-outside-bakeoff-pool` }' "$target" ;;
+    461) grep -qF 'MUTATED: challengerMix takes agy' "$target" && lacks '  if (!isObj(t.challengerMix) || !Object.entries(t.challengerMix).every(([v, s]) => BAKEOFF_VENDORS.includes(v) && isNum(s) && s >= 0 && s <= 1)) {' "$target" ;;
+    462) grep -qF 'MUTATED: challengers take agy' "$target" && lacks '      Object.entries(byV).every(([v, list]) => BAKEOFF_VENDORS.includes(v) && Array.isArray(list) &&' "$target" ;;
+    463) grep -qF 'MUTATED: codex attestation for every vendor' "$target" && lacks '      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,' "$target" ;;
+    464) grep -qF 'MUTATED: both attestations' "$target" && lacks '      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,' "$target" ;;
+    465) grep -qF 'MUTATED: codex attestation in every cross-review' "$target" && lacks '    `Cross-vendor review of the working-tree diff in this repo. ${BOUNDARY_ATTESTATION[v]}\n` +' "$target" ;;
+    466) grep -qF 'MUTATED: agy cross-review runs codex' "$target" && lacks 'const CROSS_REVIEW_VENDORS = { codex: ['"'"'codex'"'"'], agy: ['"'"'agy'"'"'] }' "$target" ;;
+    467) grep -qF 'MUTATED: agy falls back to codex' "$target" && lacks '    const onClaude = { level: step.level, vendor: '"'"'claude'"'"', effort: step.effort }' "$target" ;;
+    468) grep -qF 'MUTATED: every external vendor reported' "$target" && lacks '  for (const v of VENDORS.filter(x => isExternal(x) && inPlay(x))) {' "$target" ;;
+    469) grep -qF 'MUTATED: plan vendor not in play' "$target" && lacks '  return planVendor === v || subtasks.some(st => st.plannedVendor === v || st.vendor === v) ||' "$target" ;;
+    470) grep -qF 'MUTATED: agy in the bake-off pool' "$target" && lacks 'const BAKEOFF_VENDORS = ['"'"'claude'"'"', '"'"'codex'"'"']' "$target" ;;
     *) return 1 ;;
   esac
 }

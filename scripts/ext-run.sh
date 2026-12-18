@@ -1,9 +1,10 @@
 #!/bin/bash
 # scripts/ext-run.sh — SINGLE OWNER of every invocation of an external,
-# non-Anthropic agent CLI made by this layer: OpenAI's Codex CLI (`codex`) and,
-# for the five read-only modes only, Google's Antigravity CLI (`agy`, Gemini
-# models; re-added in Wave 30 under the sandbox-exec confinement it lacked when it
-# was retired in Wave 13R).
+# non-Anthropic agent CLI made by this layer: OpenAI's Codex CLI (`codex`) and
+# Google's Antigravity CLI (`agy`, Gemini models; re-added in Wave 30 for the five
+# read-only modes under the sandbox-exec confinement it lacked when it was retired
+# in Wave 13R, and as a build worker in Wave 31 through the same disposable
+# worktree, apply-back and gates as codex).
 # Nothing else in the repo, and no agent, may call codex or agy directly: the
 # adapters, the OS confinement profile, the deny-list, the known-good flags, the
 # timeouts, the build staging worktree, the command audit log and the exit-code
@@ -29,23 +30,25 @@
 #   critique  adversarial design critique                            read-only
 #   fuzz      edge-case / mutation hunting against a guard           read-only
 #   build     EXTERNAL WORKER: edits a disposable git worktree of    WRITES
-#             the repo, then the resulting patch is applied back     (codex only)
+#             the repo, then the resulting patch is applied back     (codex, agy)
 #             (or only written out, with --patch-out)
 #
 # Options:
-#   --vendor codex|agy   the external CLI (default codex). agy serves the five
-#                        read-only modes only: `build --vendor agy` is a usage
-#                        error (exit 2) before anything is staged. Any other value
-#                        is a usage error (exit 2).
+#   --vendor codex|agy   the external CLI (default codex). agy serves every mode,
+#                        build included (Wave 31), but no top level. Any other
+#                        value is a usage error (exit 2).
 #   --level L            build mode only: quick|builder|deep|top. Resolves the
-#                        model and effort from tiers.json levels.L.codex.
-#                        Without it, build resolves modes.codex.build.
+#                        model and effort from tiers.json levels.L.<vendor>.
+#                        Without it, build resolves modes.<vendor>.build. agy has
+#                        no top level: `--level top --vendor agy` is a usage error
+#                        (exit 2) before anything is checked, whatever tiers.json holds.
 #   --prompt-file FILE   (required) the brief. Never passed inline on argv.
 #   --input FILE         stage FILE into the workspace and name it by ABSOLUTE
 #                        path in the prompt footer. Repeatable. This is how a
 #                        diff/log/corpus gets in. Read-only modes: inputs/<base>
-#                        in the stage; build: .codex-inputs/<base> in the
-#                        worktree, removed again before the result patch is captured.
+#                        in the stage; build: .<vendor>-inputs/<base> (.codex-inputs,
+#                        .agy-inputs) in the worktree, removed again before the
+#                        result patch is captured.
 #   --input-dir DIR      codex read-only modes only: stage a COPY of the whole
 #                        directory tree DIR into the workspace as inputs/<basename>
 #                        and name it in the prompt footer (repeatable). DIR is
@@ -67,8 +70,8 @@
 #   --schema FILE|JSON   read mode only: enforce typed output (implies JSON out).
 #                        codex: --output-schema (OpenAI-strict copy); agy:
 #                        --json-schema (the caller's schema as given).
-#   --workdir DIR        build mode only: the git repo to change. codex NEVER sees
-#                        it — it sees a disposable worktree of it.
+#   --workdir DIR        build mode only: the git repo to change. The CLI NEVER
+#                        sees it — it sees a disposable worktree of it.
 #   --output FILE        build mode only: where to write the result patch.
 #                        Defaults to a mktemp file; the path is always printed
 #                        on stderr. The patch is kept when it fails to apply.
@@ -95,8 +98,9 @@
 #   $TRIAGE_TIERS, else <script dir>/triage-tiers.json (the installed copy), else
 #   <script dir>/../config/tiers.json (the repo). Missing/unparseable => exit 2.
 #   A vendor entry present under a level/mode means that vendor is allowed there
-#   (codex: levels.<level>.codex, modes.codex.<mode>; agy: modes.agy.<mode> only);
-#   an ABSENT entry is a refusal (exit 3) — never a fallback to a default model.
+#   (levels.<level>.<vendor>, modes.<vendor>.<mode>; agy has no levels.top entry,
+#   and --level top is refused for it in code too); an ABSENT entry is a refusal
+#   (exit 3) — never a fallback to a default model.
 #
 # Environment:
 #   CODEX_BIN / AGY_BIN   the executable: a path, or a name looked up on PATH
@@ -161,7 +165,7 @@
 #   required" on stderr, waits 60 s and exits 1 with status ERROR. The agy gate
 #   requires rc 0, a result event with status SUCCESS and a non-empty response,
 #   and (read-only + staged input) a read_file or run_command tool step in state
-#   DONE.
+#   DONE; build mode is exempt from that read gate, as for codex.
 #
 # WHY codex runs inside an OS sandbox this script generates (sandbox-exec):
 #   Staging controls what we HAND codex, not what it can REACH. codex's own
@@ -198,19 +202,23 @@
 #   the keychain it would print a sign-in URL and try to open a browser, so the
 #   agy profile also denies exec of /usr/bin/open. The prompt reaches agy as an
 #   argv value (-p), so it is capped (AGY_ARGV_MAX) with a usage error.
+#   agy build (Wave 31) is the same run with the disposable worktree as its
+#   workspace: the agy profile's write allow is still ONLY the workspace (now the
+#   worktree) and the scratch dir, plus the build-mode deny of the real repo, its
+#   main worktree and its git dir (read and write) every build profile carries.
 #
-# WHY build mode never lets codex touch the caller's tree:
+# WHY build mode never lets the CLI touch the caller's tree:
 #   "Which files it may change" is best expressed as "a disposable copy": build
 #   mode checks out a disposable `git worktree --detach HEAD`, carries the
 #   caller's uncommitted changes and untracked files into it, commits that carried
-#   state as the stage base, and points codex at the worktree. This script then
+#   state as the stage base, and points the CLI at the worktree. This script then
 #   captures `git add -A && git diff --cached --binary` (the pure model delta,
 #   because the stage base already holds the caller's changes) and applies it back
 #   to the real repo. Failure to apply is exit 6, never a silent half-write, and
 #   the worktree is removed on every exit path. `git add -A` honours .gitignore,
-#   so files the repo ignores are NOT carried back. While codex runs, the
+#   so files the repo ignores are NOT carried back. While the CLI runs, the
 #   worktree's `.git` file (which names the REAL repo's gitdir) is moved into this
-#   script's private meta dir — which the sandbox does not let codex write, so it
+#   script's private meta dir — which the sandbox does not let the CLI write, so it
 #   cannot swap in a gitdir of its own for this script's later git calls — and
 #   the profile denies the real repo and its git dir outright.
 set -uo pipefail
@@ -717,11 +725,6 @@ case "$VENDOR" in
   codex|agy) ;;
   *) die "USAGE: unknown --vendor '$VENDOR' (codex|agy)" "$E_USAGE" ;;
 esac
-# agy is read-only (Wave 30): no build adapter, no worktree, no apply-back. Refused
-# here, before any file is resolved, staged or spawned.
-if [ "$VENDOR" = agy ] && mode_writes "$MODE"; then
-  die "USAGE: agy is read-only in this wave — build mode runs on codex only (agy serves review|read|verify|critique|fuzz)." "$E_USAGE"
-fi
 # agy takes no --input-dir (Wave 30): the trees it carries are review-stage.sh
 # snapshots, which record only codex's deny (a .codex-deny marker), so a snapshot of
 # an .agy-deny / AGY_DENY_REPOS tree would pass agy's own walk. Refused here, before
@@ -735,6 +738,12 @@ if [ -n "$LEVEL" ]; then
     *) die "USAGE: unknown --level '$LEVEL' (quick|builder|deep|top)" "$E_USAGE" ;;
   esac
   mode_writes "$MODE" || die "USAGE: --level is only valid in build mode (read-only modes resolve their model from tiers.json modes)" "$E_USAGE"
+  # agy has no top level (Wave 31): top is the Fable / codex-xhigh rung, and agy is
+  # outside DANGER_FAMILIES. Refused in code, before anything is resolved, whatever
+  # the tiers file holds (a levels.top.agy entry there changes nothing).
+  if [ "$VENDOR" = agy ] && [ "$LEVEL" = top ]; then
+    die "USAGE: agy serves no top level (build --vendor agy takes --level quick|builder|deep; top runs on claude or codex)." "$E_USAGE"
+  fi
 fi
 
 [ -n "$PROMPT_FILE" ] || die "USAGE: --prompt-file is required" "$E_USAGE"
@@ -954,7 +963,8 @@ if [ "$VENDOR" = agy ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Build staging worktree. codex is pointed at $BUILD_WT, never at $BUILD_REPO.
+# Build staging worktree. The CLI (codex or agy) is pointed at $BUILD_WT, never
+# at $BUILD_REPO.
 # ---------------------------------------------------------------------------
 # reap_stale_builds — a run killed by SIGKILL never reaches cleanup(): its build
 # worktree stays registered in the caller's repo AND locked, and no prune ever
@@ -1032,9 +1042,10 @@ if mode_writes "$MODE"; then
   fi
 fi
 
-# --input staging. Read-only modes: $STAGE/ws/inputs. Build: .codex-inputs
-# inside the worktree (codex only sees the worktree), removed again before the
-# result patch is captured so staged inputs never land in the caller's repo.
+# --input staging. Read-only modes: $STAGE/ws/inputs. Build: .<vendor>-inputs
+# (.codex-inputs, .agy-inputs) inside the worktree (the CLI only sees the
+# worktree), removed again before the result patch is captured so staged inputs
+# never land in the caller's repo.
 INPUT_DIR="$STAGE/ws/inputs"
 BUILD_INPUTS_NAME=".$VENDOR-inputs"
 if mode_writes "$MODE"; then
@@ -1305,6 +1316,10 @@ PROFILE="$STAGE/meta/sandbox.sb"
 #   - its write allow names only the workspace and its scratch dir (agy's HOME and
 #     TMPDIR live there);
 #   - (deny process-exec (literal "/usr/bin/open")): no browser opens for a sign-in.
+# In build mode both vendors' profiles also carry the same repo rule (the real
+# repo, its git dir and its main worktree: no read, no write), and the workspace
+# is the disposable worktree — for agy, then, the worktree and the scratch dir are
+# the only writable paths anywhere.
 write_profile() {
   local vendor_home repo_rule p common main anc xcrun
   vendor_home="$HOME_P/.codex"
@@ -1570,8 +1585,9 @@ codex_invoke() {
 }
 
 # ---------------------------------------------------------------------------
-# agy adapter (read-only modes). Flags — verified live against agy 1.5.32
-# (2026-12-16) under a copy of this script's profile:
+# agy adapter (every mode; build since Wave 31, where the workspace is the
+# disposable worktree). Flags — verified live against agy 1.5.32 (2026-12-16, a
+# read-only run) under a copy of this script's profile; no live build run yet:
 #   sandbox-exec -f <profile>       the OS confinement (see write_profile), always.
 #   -p <prompt>                     headless; the whole assembled prompt as ONE
 #                                   argv value (capped at AGY_ARGV_MAX above).
@@ -1614,7 +1630,7 @@ agy_invoke() {
 }
 
 # Build: hide the worktree's .git file for the duration of the run. It names the
-# REAL repo's gitdir; it waits in the private meta dir (not codex-writable).
+# REAL repo's gitdir; it waits in the private meta dir (not writable by the CLI).
 # restore_git puts it back — below, and in the exit trap.
 if mode_writes "$MODE"; then
   HIDDEN_GIT="$STAGE/meta/worktree.git"
@@ -1737,8 +1753,9 @@ agy_gate() {
   RESPONSE=$(printf '%s' "$AGY_RESULT" | jq -r '.response')
   # Read-only run with staged input: agy reaches a staged file only through a
   # tool. No read_file or run_command step that reached DONE = it answered
-  # without reading what it was handed.
-  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ]; then
+  # without reading what it was handed. Build mode is exempt, as for codex: its
+  # work is the worktree diff, not an answer about the input.
+  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then
     agy_read=$(jq -rR 'fromjson? | select(type == "object" and .event == "step_update" and (.step_update | type) == "object") | .step_update
       | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1)
     if [ -z "$agy_read" ]; then

@@ -1,7 +1,7 @@
 export const meta = {
   name: 'triage-exec',
   description: 'Execute a pre-built triage plan: delegate each subtask to its level agent (Claude, or an external vendor), run the objective checks, remediate and escalate',
-  whenToUse: 'Load the triage-plan skill first. Run a plan the orchestrator has ALREADY classified (it never classifies; a malformed plan throws before any spawn): args = {repo?, subtasks:[{brief, level, vendor?, files, acceptance, danger?, effort?, checks?}], checks:[cmd...], review?, crossReview?, vendor?, bakeoff?, noFable?}. noFable: true (rubric rule 7 material) refuses claude top subtasks and stops at deep@max with report.needsUser instead of escalating to Fable. Inline build bake-offs are on by default: pass bakeoff on every plan unless triage.md rule 10 excludes the work, then run each report.ingest entry. Full arg spec: README.md › Workflow arguments › triage-exec.',
+  whenToUse: 'Load the triage-plan skill first. Run a plan the orchestrator has ALREADY classified (it never classifies; a malformed plan throws before any spawn): args = {repo?, subtasks:[{brief, level, vendor?: claude|codex|agy, files, acceptance, danger?, effort?, checks?}], checks:[cmd...], review?, crossReview?, vendor?, bakeoff?, noFable?}. noFable: true (rubric rule 7 material) refuses claude top subtasks and stops at deep@max with report.needsUser instead of escalating to Fable. Inline build bake-offs are on by default: pass bakeoff on every plan unless triage.md rule 10 excludes the work, then run each report.ingest entry. Full arg spec: README.md › Workflow arguments › triage-exec.',
   phases: [
     { title: 'Execute' },
     { title: 'Verify' },
@@ -16,7 +16,7 @@ export const meta = {
 // free, never half-execute and bill for it.
 //
 // Two axes (Wave 12): LEVEL describes the task (quick|builder|deep|top, never a model)
-// and VENDOR says who serves it (claude|codex). Which models serve a level is data
+// and VENDOR says who serves it (claude|codex|agy). Which models serve a level is data
 // in config/tiers.json (ext-run.sh reads it for the external vendors); the routing
 // POLICY — defaults, danger floors, fallbacks — lives here.
 const LEVELS = ['quick', 'builder', 'deep', 'top']
@@ -25,12 +25,24 @@ const LEVELS = ['quick', 'builder', 'deep', 'top']
 // with vendor: 'codex'.)
 const LEVEL_ALIASES = { fable: { level: 'top', vendor: 'claude' } }
 const LEVEL_NAMES = [...LEVELS, ...Object.keys(LEVEL_ALIASES)]
-const VENDORS = ['claude', 'codex']
+// agy (Google Antigravity, Wave 31b) is a plan vendor through triage-external, within the
+// limits below: never danger work (not a DANGER_FAMILIES vendor), no top level, effort up
+// to xhigh (VENDOR_CEILING), never in a bake-off (BAKEOFF_VENDORS) — each refused at entry.
+const VENDORS = ['claude', 'codex', 'agy']
+// BAKEOFF_VENDORS — OWNER of the bake-off pool: the vendors an inline bake-off may plan or
+// draw a challenger from. agy stays outside it (Alex: measurement freeze), so its subtasks
+// are never sampled and a tuning that names it is refused. scripts/parity-report.sh
+// PLANNERS is lint-pinned to this list (6d2), keeping the sampling controller in step.
+const BAKEOFF_VENDORS = ['claude', 'codex']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+// VENDOR_CEILING — the highest level and effort a vendor serves, for a vendor that does
+// not serve them all (ext-run.sh and triage-external refuse the rest too). A plan above it
+// is refused before any spawn, never lowered: the plan asked for something agy cannot be.
+const VENDOR_CEILING = { agy: { level: 'deep', effort: 'xhigh' } }
 const REVIEW_MODES = ['auto', 'always', 'never']
-// crossReview → the external reviewers spawned: `true` or 'codex' = codex;
+// crossReview → the external reviewers spawned: `true` or 'codex' = codex; 'agy' = agy;
 // false/absent = none. Any other value is refused.
-const CROSS_REVIEW_VENDORS = { codex: ['codex'] }
+const CROSS_REVIEW_VENDORS = { codex: ['codex'], agy: ['agy'] }
 // The Claude agent serving each level. test/lint.sh checks this map against
 // config/tiers.json levels.*.claude.agent. `top` is listed for that check only: its
 // one spawn path is runFable().
@@ -40,6 +52,8 @@ const USAGE = 'Expected args = {\n' +
   `  subtasks: [{ id?, brief, level: ${LEVELS.join('|')} (alias tier; ${Object.keys(LEVEL_ALIASES).join('|')} also accepted), vendor?: ${VENDORS.join('|')},\n` +
   `               files?: string[], acceptance, danger?: bool, effort?: ${EFFORTS.join('|')},\n` +
   '               checks?: string[] }]  // at least one; checks = this subtask\'s own checks (an inline bake-off\'s grade)\n' +
+  `               // ${Object.entries(VENDOR_CEILING).map(([v, c]) => `${v}: levels up to ${c.level}, effort up to ${c.effort}`).join('; ')}; ` +
+  `danger work only on a DANGER_FAMILIES vendor; bake-offs only on ${BAKEOFF_VENDORS.join('|')}\n` +
   '  checks?:      string[]   // shell commands run as objective gates\n' +
   '  repo?:        "/abs repo" // the plan\'s tree: checks, reviewer, cross-review, briefs and WORKDIR use it (default: the session cwd)\n' +
   `  vendor?:      ${VENDORS.join('|')}   // default vendor for subtasks that omit one (default: claude)\n` +
@@ -120,13 +134,20 @@ if (bakeoffOn) {
   if (!isObj(cfg) || !isObj(cfg.levels) || !isObj(cfg.tuning)) bad('args.bakeoff.config must be the object `triage-tiers.sh --bakeoff-json` prints ({asOf, levels, tuning}).')
   const t = cfg.tuning
   if (!(isNum(t.sampleRate) && t.sampleRate > 0 && t.sampleRate <= 1)) bad('args.bakeoff.config.tuning.sampleRate must be a number in (0, 1].')
-  if (!isObj(t.challengerMix) || !Object.entries(t.challengerMix).every(([v, s]) => VENDORS.includes(v) && isNum(s) && s >= 0 && s <= 1)) {
-    bad(`args.bakeoff.config.tuning.challengerMix must be {vendor: share in [0, 1]} over ${VENDORS.join('|')}.`)
+  // Challenger vendors come only from the bake-off pool (BAKEOFF_VENDORS): a tuning that
+  // names agy — a plan vendor kept outside the pool — is refused, never silently dropped.
+  const poolNote = keys => {
+    const off = keys.filter(v => VENDORS.includes(v) && !BAKEOFF_VENDORS.includes(v))
+    return off.length ? ` — it names ${off.join(', ')}, which stays outside the bake-off pool (measurement freeze)` : ''
+  }
+  if (!isObj(t.challengerMix) || !Object.entries(t.challengerMix).every(([v, s]) => BAKEOFF_VENDORS.includes(v) && isNum(s) && s >= 0 && s <= 1)) {
+    bad(`args.bakeoff.config.tuning.challengerMix must be {vendor: share in [0, 1]} over ${BAKEOFF_VENDORS.join('|')}${poolNote(isObj(t.challengerMix) ? Object.keys(t.challengerMix) : [])}.`)
   }
   if (!isObj(t.challengers) || !Object.entries(t.challengers).every(([l, byV]) => LEVELS.includes(l) && isObj(byV) &&
-      Object.entries(byV).every(([v, list]) => VENDORS.includes(v) && Array.isArray(list) &&
+      Object.entries(byV).every(([v, list]) => BAKEOFF_VENDORS.includes(v) && Array.isArray(list) &&
         list.every(c => isObj(c) && isStr(c.model) && /^[A-Za-z0-9._+-]+$/.test(c.model) && EFFORTS.includes(c.effort))))) {
-    bad('args.bakeoff.config.tuning.challengers must be {level: {vendor: [{model, effort}]}}.')
+    const named = isObj(t.challengers) ? Object.values(t.challengers).flatMap(byV => (isObj(byV) ? Object.keys(byV) : [])) : []
+    bad(`args.bakeoff.config.tuning.challengers must be {level: {vendor: [{model, effort}]}} over ${BAKEOFF_VENDORS.join('|')}${poolNote([...new Set(named)])}.`)
   }
   if (!isNum(t.pauseAtWeeklyPct)) bad('args.bakeoff.config.tuning.pauseAtWeeklyPct must be a number.')
   if (!isStr(b.seed)) bad('args.bakeoff.seed must be a non-empty string (the orchestrator picks it; sampling is a pure function of it).')
@@ -229,11 +250,27 @@ const subtasks = args.subtasks.map((raw, i) => {
   // alias implies, the plan-level vendor default, then Claude.
   const plannedVendor = raw.vendor || aliasVendor || planVendor || 'claude'
   const plannedEffort = raw.effort || null
+  // A vendor DANGER_FAMILIES does not list (agy) never takes danger work, and none runs
+  // above its VENDOR_CEILING: REFUSED here, before any spawn — never lifted, lowered or
+  // rerouted (the danger lift below would otherwise quietly keep an agy subtask on agy).
+  // Judged on the vendor the subtask resolves to: its own, or args.vendor's (then said so).
+  const onVendor = `subtask "${id}" (subtasks[${i}]) on vendor ${plannedVendor}${raw.vendor || aliasVendor ? '' : ' (from args.vendor)'}`
+  if (danger && !Object.prototype.hasOwnProperty.call(DANGER_FAMILIES, plannedVendor)) {
+    bad(`${onVendor} is danger: true, but ${plannedVendor} is not a DANGER_FAMILIES vendor and never takes danger work — give it vendor ${Object.keys(DANGER_FAMILIES).join(' or ')}.`)
+  }
+  const ceiling = VENDOR_CEILING[plannedVendor]
+  if (ceiling && LEVELS.indexOf(plannedLevel) > LEVELS.indexOf(ceiling.level)) {
+    bad(`${onVendor} is level ${plannedLevel}, but ${plannedVendor} serves levels up to ${ceiling.level} only — plan it at ${ceiling.level} or below, or give it another vendor.`)
+  }
+  if (ceiling && plannedEffort && EFFORTS.indexOf(plannedEffort) > EFFORTS.indexOf(ceiling.effort)) {
+    bad(`${onVendor} has effort ${plannedEffort}, but ${plannedVendor} takes effort up to ${ceiling.effort} only — lower it, or give it another vendor.`)
+  }
   // Danger-zone routing, ENFORCED here rather than trusted to the caller. The plan is
   // well-formed, only mis-routed — so upgrade loudly instead of throwing:
   //   codex    → allowed (parity is data in tiers.json), but lifted to at least deep and
   //              to at least effort high (codexDangerEffort()).
   //   claude   → quick/builder lifted to deep.
+  //   agy      → never reaches here with danger (refused above).
   let level = plannedLevel
   let vendor = plannedVendor
   let effort = plannedEffort
@@ -425,12 +462,18 @@ function stopForUser(id, why = 'failed at deep@max') {
   return null
 }
 
-// The data-boundary attestation: ONE sentence, used by every brief this workflow sends
-// an external-vendor agent (runOn()'s triage-external path and the crossReview brief).
-// Both wrappers refuse a brief without it. Choosing vendor codex (or crossReview) in the
+// The data-boundary attestation: ONE sentence per external vendor, used by every brief this
+// workflow sends that vendor's agent (runOn()'s triage-external path and the crossReview
+// brief), and only that vendor's — never another's in its place, never both. Both wrappers
+// refuse a brief without it; for agy they accept only a statement that clears the boundary
+// for Google specifically (stricter than codex's: no PHI/clinical, clip-creator,
+// COI-sensitive or Levaira material). Choosing vendor codex or agy (or crossReview) in the
 // plan IS the orchestrator's boundary decision; the wrappers' own refusals (PHI, a repo
 // that forbids external agents, an excluded repo) and ext-run.sh's deny-list still apply.
-const BOUNDARY_ATTESTATION = 'The data boundary has been cleared by the orchestrator for this repository.'
+const BOUNDARY_ATTESTATION = {
+  codex: 'The data boundary has been cleared by the orchestrator for this repository.',
+  agy: 'The orchestrator has cleared the data boundary for Google (agy) specifically: nothing in this repository is PHI/clinical, clip-creator, COI-sensitive or Levaira material.',
+}
 
 // classifyExternal(out) — SINGLE owner of reading a triage-external reply. The FIRST
 // line anywhere in the reply that starts (after leading whitespace) with one of the
@@ -502,15 +545,15 @@ const externalHeader = step => `VENDOR=${step.vendor} LEVEL=${step.level}` + (st
 // runOn(st, step, prompt, ph, prefix, afterMax, label) — SINGLE place a work step
 // {level, vendor, effort} is spawned, in Execute and in remediation alike. Returns
 // {output, level, vendor, effort} (what actually ran) or null.
-//   external (codex): triage-external with the header line. Its own effort stays
+//   external (codex, agy): triage-external with the header line. Its own effort stays
 //     the wrapper's default — EFFORT in the header is the external model's effort.
-//     The brief carries BOUNDARY_ATTESTATION right after the header line.
+//     The brief carries that vendor's BOUNDARY_ATTESTATION right after the header line.
 //     No work (classifyBuild(): refused, unavailable incl. exit 6 or no change, malformed, no reply, or a
 //     rejected spawn) → the SAME level on Claude, logged '<vendor>→claude' with the
 //     kind and reason, recorded in escalations and externalNoWork. An external CLI
 //     that never ran has taught us nothing about the task, so it is not a reason to
 //     climb; it is also never retried
-//     on the same vendor, and there is no automatic hop to another vendor.
+//     on the same vendor, and there is no automatic hop to another vendor (agy → codex never).
 //   claude: top goes through runFable() only; every other level spawns its agent.
 // Labels: `prefix` is '' in Execute ('<tier>:<id>') and 'redo:' / 'redo:deep@max:' in
 // remediation ('<prefix><id>'); `label` overrides both (the external fallback's
@@ -520,7 +563,7 @@ async function runOn(st, step, prompt, ph, prefix, afterMax, label) {
     let out = null
     let verdict = null
     try {
-      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION}\n\n${prompt}`,
+      out = await agent(`${externalHeader(step)}\n\n${BOUNDARY_ATTESTATION[step.vendor]}\n\n${prompt}`,
         { phase: ph, agentType: 'triage-external', label: `${prefix}${step.vendor}:${step.level}:${st.id}` })
     } catch (e) {
       // A spent budget's hard ceiling stays the budget's (spawn() records the skip);
@@ -622,9 +665,11 @@ const meetsCodexDangerFloor = (level, effort) => atLeast(level, 'deep') === leve
 // (args.bakeoff.rates[level] when given — parity-report.sh's explore/maintain/none
 // decision — else tuning.sampleRate; with rates given, the rate is returned for the
 // record as {rate, rateFrom}). The vendor from a second draw over challengerMix's
-// cumulative shares (VENDORS order); an empty vendor pool falls to the other; the
-// entry from a third hash.
+// cumulative shares (BAKEOFF_VENDORS order); an empty vendor pool falls to the other; the
+// entry from a third hash. A subtask planned on a vendor outside BAKEOFF_VENDORS (agy) is
+// never sampled, checked first, whatever else holds: '<vendor>-outside-bakeoff-pool'.
 function bakeoffPick(st) {
+  if (!BAKEOFF_VENDORS.includes(st.vendor)) return { skip: `${st.vendor}-outside-bakeoff-pool` }
   if (bakeoffPaused) return { skip: weeklyUnknown ? 'weekly-unknown' : 'paused' }
   const own = st.checks.length ? st.checks : (subtasks.length === 1 ? checks : [])
   if (!own.length) return { skip: subtasks.length === 1 ? 'no-checks' : 'no-own-checks' }
@@ -641,7 +686,7 @@ function bakeoffPick(st) {
   if (st.danger && !meetsDangerFloor(planned.vendor, planned.model)) return { skip: 'planned-below-danger-floor' }
   const byVendor = bo.tuning.challengers[st.level] || {}
   const pool = {}
-  for (const v of VENDORS) {
+  for (const v of BAKEOFF_VENDORS) {
     pool[v] = (byVendor[v] || []).filter(c =>
       !(v === planned.vendor && c.model === planned.model && c.effort === planned.effort) &&
       !(v === 'claude' && st.level === 'top') &&
@@ -649,7 +694,7 @@ function bakeoffPick(st) {
       !(st.danger && v === 'codex' && !meetsCodexDangerFloor(st.level, c.effort)) &&
       !(st.danger && !meetsDangerFloor(v, c.model)))
   }
-  if (!VENDORS.some(v => pool[v].length)) return { skip: 'no-challenger' }
+  if (!BAKEOFF_VENDORS.some(v => pool[v].length)) return { skip: 'no-challenger' }
   const key = `${bo.seed}\0${st.id}\0${st.brief}`
   const fromRates = !!bo.rates && isNum(bo.rates[st.level])
   const rate = fromRates ? bo.rates[st.level] : bo.tuning.sampleRate
@@ -658,8 +703,8 @@ function bakeoffPick(st) {
   const u = draw(`${key}\0vendor`)
   let acc = 0
   let vendor = null
-  for (const v of VENDORS) { acc += bo.tuning.challengerMix[v] || 0; if (u < acc) { vendor = v; break } }
-  if (!vendor || !pool[vendor].length) vendor = VENDORS.find(v => v !== vendor && pool[v].length) || VENDORS.find(v => pool[v].length)
+  for (const v of BAKEOFF_VENDORS) { acc += bo.tuning.challengerMix[v] || 0; if (u < acc) { vendor = v; break } }
+  if (!vendor || !pool[vendor].length) vendor = BAKEOFF_VENDORS.find(v => v !== vendor && pool[v].length) || BAKEOFF_VENDORS.find(v => pool[v].length)
   const list = pool[vendor]
   // The entry from the draw's HIGH bits (FNV-1a's low bits are weak: `% 2` of it is
   // close to character parity).
@@ -1118,9 +1163,10 @@ if (withheld.size && results.length === 0) {
 // vendor also carries bakeoffApplied = the subtasks whose APPLIED bake-off patch came
 // from that vendor's candidate (read off the bakeoffs records via appliedVendor(), so
 // codex work that landed as a challenger shows here and not only in report().bakeoffs).
+// Keyed by each external vendor in play (inPlay()): codex, agy or both.
 function externalReport() {
   const byVendor = {}
-  for (const v of VENDORS.filter(isExternal)) {
+  for (const v of VENDORS.filter(x => isExternal(x) && inPlay(x))) {
     const routed = subtasks.filter(st => st.vendor === v).map(st => st.id)
     byVendor[v] = Object.assign({
       routed,
@@ -1131,6 +1177,15 @@ function externalReport() {
     }, bakeoffOn ? { bakeoffApplied: bakeoffs.filter(b => appliedVendor(b) === v).map(b => b.id) } : {})
   }
   return byVendor
+}
+
+// inPlay(v) — an external vendor this run involved: the plan-level default, a subtask
+// planned or routed to it, or a bake-off that applied its patch. report() carries the
+// external field only when one is in play, and externalReport() keys only those, so a
+// codex plan never grows an empty agy entry, nor an agy plan a codex one.
+function inPlay(v) {
+  return planVendor === v || subtasks.some(st => st.plannedVendor === v || st.vendor === v) ||
+    bakeoffs.some(b => appliedVendor(b) === v)
 }
 
 // appliedVendor(b) — the vendor whose patch a bakeoffs record applied (null: none was):
@@ -1165,13 +1220,11 @@ function bakeoffReport() {
 function report(extra) {
   const ran = new Map(results.map(r => [r.subtask.id, r]))
   const skippedIds = new Set(skipped.filter(s => s.stage.startsWith('Execute') || s.stage.startsWith('Remediate')).map(s => s.desc))
-  // Present only when an external vendor was in play — mirroring how crossReview is
-  // absent when not requested. The plan-vendor arm keeps the field present for a plan
-  // that defaulted to codex. The last arm: a bake-off applied an external challenger's
-  // patch to an all-Claude plan.
-  const externalInPlay = (planVendor && isExternal(planVendor)) ||
-    subtasks.some(st => isExternal(st.plannedVendor) || isExternal(st.vendor)) ||
-    bakeoffs.some(b => { const v = appliedVendor(b); return v !== null && isExternal(v) })
+  // Present only when an external vendor was in play (inPlay()) — mirroring how
+  // crossReview is absent when not requested. Its plan-vendor arm keeps the field present
+  // for a plan that defaulted to codex or agy; its bake-off arm covers an external
+  // challenger's patch applied to an all-Claude plan.
+  const externalInPlay = VENDORS.some(v => isExternal(v) && inPlay(v))
   const external = externalInPlay ? externalReport() : null
   return Object.assign({
     subtasks: subtasks.map(st => {
@@ -1232,7 +1285,7 @@ const rung = r => (ranMax(r) ? 'deep@max' : tierName(r.level, r.vendor))
 // redoStep(r, isEscalate) → { level, vendor, effort, reason?, owesFable? } for one failed
 // result. Any rung change it implies is logged to `escalations` by remediate().
 function redoStep(r, isEscalate) {
-  // Every redo runs on CLAUDE. An external (codex) result that failed verification
+  // Every redo runs on CLAUDE. An external (codex or agy) result that failed verification
   // comes back onto the Claude ladder FROM ITS OWN LEVEL, exactly as a Claude result at
   // that level would: FIX / objective FAIL → the same level on Claude, ESCALATE → one
   // level up (deep → deep@max first). Choice, replacing the pre-Wave-12 "any external
@@ -1541,8 +1594,8 @@ if (first.failed && results.length) {
 // returned for the orchestrator to weigh, and deliberately NOT fed into assess(),
 // remediation, or the pass/fail verdict. The objective checks remain the gate.
 //
-// One spawn per requested vendor (today: codex), each told its vendor on a VENDOR=
-// first line and MODE=review. findings is keyed by vendor and holds only the vendors
+// One spawn per requested vendor (codex or agy), each told its vendor on a VENDOR=
+// first line and MODE=review, with that vendor's BOUNDARY_ATTESTATION. findings is keyed by vendor and holds only the vendors
 // whose reply carried a `CROSS-REVIEW (` header; refused / unavailable list the rest
 // ({vendor, reason} / {vendor, kind, reason}); ran = at least one returned findings.
 let crossReview = null
@@ -1552,7 +1605,7 @@ if (crossVendors.length) {
   const outs = await parallel(crossVendors.map(v => () => spawn(0, 'CrossReview', `cross-vendor second opinion (${v})`, () => agent(
     `VENDOR=${v}\nMODE=review\n` +
     (planRepo ? `Repository: ${planRepo}\n` : '') +
-    `Cross-vendor review of the working-tree diff in this repo. ${BOUNDARY_ATTESTATION}\n` +
+    `Cross-vendor review of the working-tree diff in this repo. ${BOUNDARY_ATTESTATION[v]}\n` +
     `Run \`${planRepo ? `git -C ${shq(planRepo)}` : 'git'} diff\` (and \`${planRepo ? `git -C ${shq(planRepo)}` : 'git'} status\`)${planRepo ? '' : ' from the repo root'}${files.length ? ` — focus on: ${files.join(', ')}` : ''} and relay the external reviewer's findings verbatim.\n` +
     (dangerNames.length ? `Danger-flagged subtasks needing seam scrutiny: ${dangerNames.join(', ')}\n` : '') +
     `Findings are advisory signal for the orchestrator, not a merge verdict.`,

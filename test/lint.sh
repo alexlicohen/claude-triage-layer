@@ -26,11 +26,15 @@
 #   6b. triage-compare.js's DEFAULT_ADJUDICATORS (review bake-off) equal
 #      config/tiers.json levels.<level>.<vendor> model/effort.
 #   6c. Danger floor: config/tiers.json levels.deep and levels.top name, for every
-#      vendor, a model of a family triage-exec.js's DANGER_FAMILIES allows (danger
-#      work is lifted to >= deep, so planned danger routing always meets the floor),
-#      tokenized by the owner's own modelTokens (evaluated, not copied).
+#      vendor DANGER_FAMILIES lists, a model of a family triage-exec.js's
+#      DANGER_FAMILIES allows (danger work is lifted to >= deep, so planned danger
+#      routing always meets the floor), tokenized by the owner's own modelTokens
+#      (evaluated, not copied). 6c2: agy is never a DANGER_FAMILIES vendor.
 #   6d. One family-token split: parity-report.sh id_tokens splits on the same
 #      separators as triage-exec.js modelTokens, the owner.
+#   6d2. One planner-vendor set: parity-report.sh PLANNERS (the vendors `rates`
+#      counts) equals triage-exec.js BAKEOFF_VENDORS, the owner of the bake-off pool
+#      (Wave 31b: agy is a plan vendor, VENDORS, but stays outside the pool).
 #   6e. External-reply rule: triage-compare.js / triage-parity.js carry pinned copies of
 #      triage-exec.js's classifyExternal() (+ EXTERNAL_REASON_MAX) and
 #      classifyCrossReview() (+ CROSS_HEADER); each block must be byte-identical.
@@ -286,8 +290,10 @@ if command -v node >/dev/null 2>&1; then
   fi
 
   # 6c. The danger floor (policy: DANGER_FAMILIES in triage-exec.js) against the
-  # data: every vendor's deep and top model must be a floor family — a whole token
-  # of the id, split on - . _ : + @ (the workflow's own notion).
+  # data: the deep and top model of every vendor DANGER_FAMILIES lists must be a
+  # floor family — a whole token of the id, split on - . _ : + @ (the workflow's own
+  # notion). A vendor DANGER_FAMILIES does not list (agy, Wave 31: levels quick/
+  # builder/deep, never danger work) has no floor to meet; 6c2 keeps agy out of it.
   if DF_OUT=$(node -e '
     const fs = require("fs");
     const src = fs.readFileSync("workflows/triage-exec.js", "utf8");
@@ -305,16 +311,33 @@ if command -v node >/dev/null 2>&1; then
       const byV = (tiers.levels || {})[level];
       if (!byV || typeof byV !== "object") { bad.push(`levels.${level} missing`); continue; }
       for (const [v, e] of Object.entries(byV)) {
+        if (!Object.prototype.hasOwnProperty.call(fam, v)) continue;
         const toks = modelTokens(e && e.model);
         if (!(fam[v] || []).some(f => toks.includes(f))) bad.push(`levels.${level}.${v}.model ${e && e.model} is not a danger-floor family (${(fam[v] || []).join("|") || "none for this vendor"})`);
       }
     }
     if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
   ' 2>&1); then
-    ok "danger-floor: config/tiers.json levels.deep/top models are DANGER_FAMILIES families for every vendor"
+    ok "danger-floor: config/tiers.json levels.deep/top models are DANGER_FAMILIES families for every vendor it lists"
   else
     fail "danger-floor: config/tiers.json levels.deep/top name a model below triage-exec.js DANGER_FAMILIES"
     printf '%s\n' "$DF_OUT" >&2
+  fi
+
+  # 6c2. agy is never a danger-floor vendor (Wave 31): danger work runs only on the
+  # Claude opus/fable families or codex astra. agy builds through ext-run.sh, so its
+  # levels entries would otherwise make it eligible the moment DANGER_FAMILIES named it.
+  if AF_OUT=$(node -e '
+    const src = require("fs").readFileSync("workflows/triage-exec.js", "utf8");
+    const m = src.match(/^const DANGER_FAMILIES = (\{[^\n]*\})$/m);
+    if (!m) { console.error("no single-line `const DANGER_FAMILIES = {...}` in workflows/triage-exec.js"); process.exit(1); }
+    const fam = Function(`"use strict"; return (${m[1]})`)();
+    if (Object.prototype.hasOwnProperty.call(fam, "agy")) { console.error(`DANGER_FAMILIES lists agy (${JSON.stringify(fam.agy)})`); process.exit(1); }
+  ' 2>&1); then
+    ok "danger-floor: agy is not a DANGER_FAMILIES vendor (danger work never runs on agy)"
+  else
+    fail "danger-floor: triage-exec.js DANGER_FAMILIES must not list agy"
+    printf '%s\n' "$AF_OUT" >&2
   fi
 
   # 6d. ONE family-token split. Owner: workflows/triage-exec.js `modelTokens` (the
@@ -334,6 +357,27 @@ if command -v node >/dev/null 2>&1; then
   else
     fail "family-split: parity-report.sh id_tokens and triage-exec.js modelTokens (the owner) split model ids differently"
     printf '%s\n' "$SPLIT_OUT" >&2
+  fi
+
+  # 6d2. ONE planner-vendor set. Owner: workflows/triage-exec.js `BAKEOFF_VENDORS` (the
+  # bake-off pool: the only vendors an inline bake-off can plan or draw a challenger
+  # from; agy is a plan vendor since Wave 31b but stays outside it). parity-report.sh
+  # `rates` counts only its PLANNERS as planners and gaps; a vendor no bake-off can plan
+  # (agy) must not hold a level at explore. Moving a vendor into the pool without
+  # PLANNERS (or the reverse) fails here.
+  if PLN_OUT=$(node -e '
+    const fs = require("fs");
+    const own = fs.readFileSync("workflows/triage-exec.js", "utf8").match(/^const BAKEOFF_VENDORS = (\[[^\]\n]*\])$/m);
+    const pr = fs.readFileSync("scripts/parity-report.sh", "utf8").match(/^def PLANNERS: (\[[^\]\n]*\]);$/m);
+    if (!own) { console.error("no single-line `const BAKEOFF_VENDORS = [...]` in workflows/triage-exec.js (the owner)"); process.exit(1); }
+    if (!pr) { console.error("no single-line `def PLANNERS: [...];` in scripts/parity-report.sh"); process.exit(1); }
+    const a = Function(`"use strict"; return (${own[1]})`)().slice().sort(), b = JSON.parse(pr[1]).slice().sort();
+    if (JSON.stringify(a) !== JSON.stringify(b)) { console.error(`parity-report.sh PLANNERS ${JSON.stringify(b)} vs the owner triage-exec.js BAKEOFF_VENDORS ${JSON.stringify(a)}`); process.exit(1); }
+  ' 2>&1); then
+    ok "planner-vendors: parity-report.sh PLANNERS equals triage-exec.js BAKEOFF_VENDORS (the owner)"
+  else
+    fail "planner-vendors: parity-report.sh PLANNERS differs from triage-exec.js BAKEOFF_VENDORS (the owner)"
+    printf '%s\n' "$PLN_OUT" >&2
   fi
 
   # 6e. One external-reply rule: triage-compare.js and triage-parity.js carry PINNED
