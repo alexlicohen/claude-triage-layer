@@ -175,11 +175,13 @@ CELL='def cell: if . == null then "-"
 echo "tiers: $TIERS (asOf $(jq -r '.asOf // "?"' "$TIERS"))"
 echo ""
 TAB=$(printf '\t')
+# One column per vendor: claude (agents), codex and agy (ext-run.sh build
+# --vendor <v> --level <L>; agy has no top level, ext-run refuses it in code).
 {
-  printf 'LEVEL\tclaude\tcodex\n'
-  jq -r "$CELL"' .levels | to_entries[] | [.key, (.value.claude | cell), (.value.codex | cell)] | @tsv' "$TIERS"
-} | while IFS="$TAB" read -r lvl c x; do
-  printf '%-8s %-42s %s\n' "$lvl" "$c" "$x"
+  printf 'LEVEL\tclaude\tcodex\tagy\n'
+  jq -r "$CELL"' .levels | to_entries[] | [.key, (.value.claude | cell), (.value.codex | cell), (.value.agy | cell)] | @tsv' "$TIERS"
+} | while IFS="$TAB" read -r lvl c x a; do
+  printf '%-8s %-42s %-40s %s\n' "$lvl" "$c" "$x" "$a"
 done
 
 echo ""

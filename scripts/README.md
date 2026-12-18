@@ -218,7 +218,7 @@ GNU-only flags, or associative arrays.
 ## `ext-run.sh` — the single owner of every external-CLI invocation (`codex`, `agy`)
 
 Nothing else in this repo, and no agent, may call `codex` (OpenAI Codex CLI) or `agy` (Google
-Antigravity CLI, Gemini models; read-only modes only) directly. The adapters, the OS sandbox
+Antigravity CLI, Gemini models; read-only modes since Wave 30, build since Wave 31) directly. The adapters, the OS sandbox
 profile, the deny-list, the known-good flags, the timeouts, the build staging worktree, the
 command audit log and the exit-code contract all live in this one script. It was `agy-run.sh`
 until Wave 12.
@@ -236,7 +236,9 @@ caller's statement, never verified.
 in Wave 30**: its headless mode let the model set a per-command `BypassSandbox` flag, and a
 read-only parity review used it to copy a file into a real repo. agy now runs under the same
 `sandbox-exec` profile as codex (its own `--sandbox` is never passed), so that write is denied
-whatever agy decides; build mode stays codex-only. Details: **agy (read-only vendor)** below.
+whatever agy decides. Wave 31 made it a build worker too, through codex's build path (disposable
+worktree, apply-back, `--patch-out`, the same gates and report lines), at levels
+quick|builder|deep only. Details: **agy (read-only modes and build)** below.
 
 ```
 Usage: ext-run.sh <review|read|verify|critique|fuzz|build> --prompt-file FILE
@@ -244,9 +246,9 @@ Usage: ext-run.sh <review|read|verify|critique|fuzz|build> --prompt-file FILE
        ext-run.sh deny-query [--vendor codex|agy] [--beneath] PATH...
 ```
 
-`--vendor` defaults to `codex`. `build --vendor agy` is exit 2 ("agy is read-only in this wave")
-before anything else is checked, staged or spawned; so is `--vendor agy` with `--input-dir`
-(codex-only). `deny-query` (default `--vendor codex`, which `review-stage.sh` relies on) runs only
+`--vendor` defaults to `codex`. `build --vendor agy --level top` is exit 2 ("agy serves no top
+level") before anything else is checked, staged or spawned, whatever the tiers file holds; so is
+`--vendor agy` with `--input-dir` (codex-only), in every mode. `deny-query` (default `--vendor codex`, which `review-stage.sh` relies on) runs only
 that vendor's deny check (`--vendor agy`: agy's rules, which include codex's).
 
 ### Models come from the tiers file, never from the script
@@ -255,10 +257,13 @@ Every model id and effort is read from the tiers file: `$TRIAGE_TIERS`, else
 `triage-tiers.json` next to the script (the installed copy of `config/tiers.json`), else
 `../config/tiers.json` (the repo). A missing or unparseable file is exit 2.
 
-- Read-only modes resolve `modes.<vendor>.<mode>`; build resolves `levels.<level>.codex` with
-  `--level` (there is no `modes.codex.build`, so build without `--level` is refused). agy has
-  `modes.agy` only (all five read-only modes, basis `guess 2026-12-16`, flagged GUESS by
-  `triage-tiers.sh`): no `levels.*.agy`, no `tuning` entry, outside `DANGER_FAMILIES`.
+- Read-only modes resolve `modes.<vendor>.<mode>`; build resolves `levels.<level>.<vendor>` with
+  `--level` (there is no `modes.codex.build` or `modes.agy.build`, so build without `--level` is
+  refused). agy has `modes.agy` (all five read-only modes) and, since Wave 31,
+  `levels.quick|builder|deep.agy` (gemini-4-hydrogen low / gemini-4-neon medium / gemini-4-carbon
+  high), every one basis `guess 2026-12-16`, flagged GUESS by `triage-tiers.sh` (its own column of
+  the level table); no `levels.top.agy` (and `--level top` is refused for agy in code), no
+  `tuning` entry, outside `DANGER_FAMILIES` (lint 6c2).
 - **An absent entry is a refusal (exit 3), never a default model.** Deleting codex's entry
   under a level is how it stops being used there.
 - `--model` overrides the resolved model but must be the vendor's: codex `gpt-*`/`codex-*`, agy
@@ -343,7 +348,7 @@ carries are `review-stage.sh` snapshots, which record only codex's deny (`.codex
 `triage-cross-reviewer` passes a brief's `INPUT_DIR=<dir>` header line through as `--input-dir`
 (codex briefs only).
 
-### agy (read-only vendor, Wave 30)
+### agy (read-only modes and build)
 
 **Every agy run:** `cd <workspace> && HOME=<stage>/cx/home TMPDIR=<stage>/cx/tmp sandbox-exec -f
 <agy profile> <agy> -p "<prompt>" --model <base slug> --effort <low|medium|high|xhigh>
@@ -393,7 +398,21 @@ this profile. agy's own `--sandbox` is never passed. The shared watchdog enforce
   thinking_tokens` (Gemini counts thinking apart from output).
 - **Data boundary**: `AGY_BOUNDARY_CLEARED=1`, its own variable — a codex attestation never
   clears an agy run, nor the reverse. The material goes to Google: never PHI/clinical,
-  `clip-creator`, COI-sensitive or Levaira material (`agents/triage-cross-reviewer.md`).
+  `clip-creator`, COI-sensitive or Levaira material (`agents/triage-cross-reviewer.md`,
+  `agents/triage-external.md`).
+- **Build (Wave 31)**: `ext-run.sh build --vendor agy --level quick|builder|deep --workdir <repo>`
+  is codex's build path with agy's adapter — the same disposable worktree (carry-in, hidden
+  `.git`, stage-base commit), `--input` staged as `.agy-inputs/<name>`, the pure-delta capture,
+  `apply_back` or `--patch-out`, `--check`, exit 6, the `NO changes` line and the accounting line;
+  nothing is forked. The workspace is the worktree: the agy profile still writes only the
+  workspace and `<stage>/cx`, plus the build-mode repo rule every build profile carries (the real
+  repo, its main worktree and its git dir: no read, no write). Gates: the agy gates above (sign-in,
+  rc, a `SUCCESS` result, a non-blank response) must hold before anything is applied; build mode
+  is exempt from the read gate, as codex's is. `--print-timeout` is build's 20 m. Every tool step
+  is audited (`write_file`/`edit_file` → their `Path`, `run_command` → its `CommandLine`, mode
+  `build`, cwd = the worktree). `agents/triage-external.md` takes `VENDOR=agy` (never `top`,
+  `EFFORT` up to `xhigh`, never `danger` work, only with the boundary cleared for Google) and passes
+  `AGY_BOUNDARY_CLEARED=1 … --vendor agy`.
 
 **Known limits.** (1) Web search cannot be switched off (no working agy setting found on
 2026-12-16): every agy mode can search the web, not only `verify`. (2) `review-stage.sh` snapshots
@@ -402,7 +421,12 @@ is staged) and `triage-cross-reviewer` refuses an `INPUT_DIR` for `VENDOR=agy`; 
 in with `--input`, deny-checked at their own path. (3) The read gate accepts
 only `read_file`/`run_command`; an input agy could consume only through another tool would be
 refused. (4) The workflows (`triage-exec`, `triage-compare`, `triage-parity`) still accept only
-`claude|codex`; agy is reachable through `ext-run.sh` and `triage-cross-reviewer` only.
+`claude|codex`; agy is reachable through `ext-run.sh`, `triage-cross-reviewer` and
+`triage-external` only. (5) No live agy build run yet (stub-tested only): the real names of agy's
+write/edit tools and their path parameter are unverified — the audit records `Path` (as live
+`read_file` uses), so a write tool with another path parameter is logged with `command: null`;
+whether agy leaves state files of its own in the workspace (they would land in the patch) is
+unknown.
 
 ### OS confinement (sandbox-exec) — fail closed
 
@@ -502,10 +526,11 @@ opportunistically, under a `mkdir` lock concurrent runs share.
    `--index`, plus every untracked file from `git ls-files --others --exclude-standard`);
 3. commits that carried state as the stage base, so the result patch is the **pure model
    delta** rather than a re-application of the caller's own changes;
-4. points codex (`-C` + cwd) at the worktree — never at the real repo; staged `--input`
-   files go in `.codex-inputs/`. For the duration of the run the worktree's `.git` file —
-   which names the REAL repo's gitdir — is moved into the script's private meta dir (not
-   codex-writable), so codex cannot discover or write the real repository through git; it
+4. points the CLI (codex: `-C` + cwd; agy: cwd) at the worktree — never at the real repo;
+   staged `--input` files go in `.<vendor>-inputs/` (`.codex-inputs/`, `.agy-inputs/`). For the
+   duration of the run the worktree's `.git` file — which names the REAL repo's gitdir — is moved
+   into the script's private meta dir (not writable by the CLI), so the CLI cannot discover or
+   write the real repository through git; it
    is restored (any `.git` the CLI created is discarded) before the capture, and always in
    the exit trap;
 5. captures `git add -A && git diff --cached --binary` into `--output` (a `mktemp` file
@@ -537,7 +562,7 @@ stderr and never changes the exit code.
 |---|---|---|
 | 0 | OK — stdout is the model's answer (the JSONL events with `--raw`) | relay |
 | 2 | USAGE — bad mode/flags/missing file/bad tiers file; nothing ran | caller bug, fail loud |
-| 3 | REFUSED — deny-list hit, boundary not attested, codex not listed in the tiers file for this level/mode, a refused `--allow-read`, or `--patch-out` on a dirty tree; nothing ran | return `REFUSED: …` |
+| 3 | REFUSED — deny-list hit, boundary not attested, the vendor not listed in the tiers file for this level/mode, a refused `--allow-read`, or `--patch-out` on a dirty tree; nothing ran | return `REFUSED: …` |
 | 4 | UNAVAILABLE — CLI missing, no `sandbox-exec` or a profile that does not apply/enforce, audit log dir not writable, non-zero exit, timeout, a codex failure event / an agy result that is missing or not `SUCCESS`, agy not signed in, empty response, a read-only run with staged input that never read it (the read gate: codex no command completed with exit 0; agy no `read_file`/`run_command` step reached DONE), or the build stage could not be prepared | return `UNAVAILABLE: …`; never substitute your own work, never read as "no findings" |
 | 5 | SCHEMA — `--schema` given and the response is not valid JSON | retry once or report INCOMPLETE |
 | 6 | APPLY — build only: the patch would not apply cleanly to the real repo, so NOTHING was written (the tree is unchanged). The patch is left at `--output`; the answer still went to stdout | resolve by hand, or re-run |
@@ -648,11 +673,26 @@ file copied over a real repo file, under `$HOME` or outside it, is denied) and t
 `~/.codex`, the real `~/.gemini`, the stage's meta dir, the keychains (writes), agy's install dir
 and `/usr/bin/open` are out of reach. AG10* pin the deny split: `.codex-deny` and
 `CODEX_DENY_REPOS` refuse agy too (paths, `--allow-read` beneath, `deny-query --vendor agy`),
-while `.agy-deny` and `AGY_DENY_REPOS` never refuse codex; AG8e/AG8g refuse `--input-dir` for agy. `qc/mutate.sh` proves the confinement and audit
+while `.agy-deny` and `AGY_DENY_REPOS` never refuse codex; AG8e/AG8g refuse `--input-dir` for agy;
+AG1–AG1d refuse `--level top` for agy (even with a `levels.top.agy` entry). AGB* (Wave 31) run
+agy builds through the real worktree path: applied back with the carried work intact and a pure
+delta, `--patch-out`, no change, status ERROR / sign-in failure after an edit (exit 4, nothing
+applied), exit 6, the read gate's build exemption, level resolution, attestation, deny rules on
+`--workdir` and its main worktree, model checks, the build audit lines and profile text, and on
+macOS a probe that writes the worktree (applied) while writes to the real repo and its `.git`,
+`$HOME`, the real `~/.gemini`, the keychains (link and real path), a path outside `$HOME` and the
+hidden `.git` are denied, and a repo outside `$HOME` is unreadable. AGB13–AGB13d run the wrapper
+seam: `agents/triage-external.md` step 6's own command block, rendered for `VENDOR=agy` from the
+"`X` in place of `Y`" pairs that step names, against the stub — RC and the CHANGED section (edit:
+exactly the two changed paths; no change and status ERROR: empty), and the step-9 reply built
+from them read by triage-exec.js's own `classifyBuild()` (work; with `CHANGED FILES: none`, not).
+`qc/mutate.sh` proves the confinement and audit
 guards have teeth (#56–#58), deny-by-default writes, the temp-dir read rule and the outside
 canary (#60–#62), the `--input-dir` outside-symlink refusal (#70), as well as the git-env,
-symlink and apply-back guards (#49–#51), and every agy guard (#412–#440 and #442–#446; #441 the lint
-pattern for a hard-coded `gemini-*` id).
+symlink and apply-back guards (#49–#51), and every agy guard (#413–#440, #442–#449; #441 the lint
+pattern for a hard-coded `gemini-*` id; #450 lint 6c2, agy never in `DANGER_FAMILIES`; #451 the agy
+column of `triage-tiers.sh`; #455 the wrapper's `VENDOR=agy` substitution pairs; #412, the Wave 30
+build refusal, was retired with it).
 
 **Known limitation — `--check` is not sandboxed.** The check command runs in the disposable
 worktree with this user's full rights, OUTSIDE the model sandbox, and it may execute code
@@ -1482,8 +1522,10 @@ qualifying rejected challenger gets verdict **`rejected`** instead of `propose` 
 that proposal down, so it is never proposed again (and never holds its level at the explore
 rate as a gap) until `until` expires. Cheapness by **family**, a whole token of the id, so every
 version ranks: claude haiku < sonnet < opus < fable; codex luna < sol < astra; agy flash < pro
-(agy is retired and has no levels entry: historical ledger rows still validate, and it is never
-an incumbent or proposed); then effort low < medium < high < xhigh < max. Two versions of one
+(historical ledger rows still validate; since Wave 31 agy has `levels.quick|builder|deep` entries
+for `ext-run.sh build`, but no workflow plans agy, so it has no ledger rows and is never proposed,
+and `rates` ignores those entries: see `PLANNERS` under **Rates**);
+then effort low < medium < high < xhigh < max. Two versions of one
 family at one effort are unranked: a version upgrade is a tiers edit, not a rule outcome.
 
 **Outcomes** (reps are not independent trials). Within a group, the graded observations of one
@@ -1534,6 +1576,14 @@ Reachability mirrors triage-exec's `bakeoffPick()`: a config gets inline data on
 some planner; never claude at top, never equal to the planned config). A config no inline
 bake-off can reach is never a gap — it would hold its level at `explore` forever — and the reason
 names it as "not reachable by inline bake-offs (suite runs only)".
+
+Only the vendors a triage-exec plan can name count — as planners, as gaps, as "not reachable"
+configs: `PLANNERS` in parity-report.sh (`claude`, `codex`), which `make lint`
+(`planner-vendors`) keeps equal to triage-exec.js `VENDORS`. agy's `levels.quick|builder|deep`
+entries (Wave 31) serve `ext-run.sh build --vendor agy` alone: without this rule builder and deep
+would carry an agy n=0 gap no inline bake-off can ever close (stuck at `explore`), and a
+`levels.top.agy` entry would turn top from `unsampleable` into a planner level (RA10/RA10b).
+Wiring agy into triage-exec means adding it to both lists.
 
 A `rejected` challenger (`tuning.rejected`) is no proposal, so it is no gap either — it does not
 by itself force `explore`.

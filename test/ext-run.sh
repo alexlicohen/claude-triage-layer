@@ -1,6 +1,6 @@
 #!/bin/bash
 # Hermetic test suite for scripts/ext-run.sh (the single owner of every external
-# CLI invocation: `codex`, and `agy` for the read-only modes) and for the tiers
+# CLI invocation: `codex` and `agy`, every mode for both) and for the tiers
 # file tooling (config/tiers.json, scripts/tiers-sync.sh, scripts/triage-tiers.sh).
 #
 # NEVER calls the real Codex or Antigravity CLI and never touches the network. A
@@ -26,8 +26,8 @@
 #
 # Coverage map:
 #   V*      --vendor: agy is known (its own attestation), anything else is a usage error
-#   AG*     agy (Wave 30, read-only modes): build refused first, every mode on the
-#           fixture tiers, the flag table, the isolated HOME (only Library/Keychains,
+#   AG*     agy (Wave 30, read-only modes; Wave 31 build): --level top refused first,
+#           every mode on the fixture tiers, the flag table, the isolated HOME (only Library/Keychains,
 #           plus an EMPTY unified-login marker when the real one exists), accounting, model/effort checks, per-vendor attestation, every gate
 #           (sign-in, empty, status, rc, no result, read gate), the watchdog, the
 #           per-vendor deny-list (.agy-deny, AGY_DENY_REPOS, deny-query --vendor),
@@ -35,6 +35,12 @@
 #           2026-09-24 incident: no write into a real repo, no read of $HOME,
 #           ~/.codex or the real ~/.gemini, no /usr/bin/open), the preflight, the
 #           argv cap, AGY_BIN, --json-schema, --raw and the repo seed
+#   AGB*    agy as a build worker (Wave 31): codex's build path with agy's adapter
+#           (worktree, carry-in, pure-delta patch, apply-back, --patch-out, no
+#           change, every gate after an edit = nothing applied, exit 6, the read
+#           gate's build exemption, levels.<level>.agy, attestation, deny rules on
+#           --workdir and its main worktree, model checks, --input-dir refused, the
+#           build audit lines, the build profile text, real confinement on macOS)
 #   R*      boundary attestation, deny-list (component / marker / input), usage
 #           errors, the 256KB prompt guard, stage containment
 #   B*      build mode: the disposable worktree, carrying uncommitted and
@@ -473,6 +479,13 @@ auth_fail() { # what agy 1.5.32 does without a usable sign-in (minus the 60 s wa
   result ERROR '""' '"authentication failed or timed out"'
   exit 1
 }
+build_seen() { # build mode (Wave 31): what the disposable worktree holds, via fd 9 only
+  if [ -e "$PWD/.git" ]; then log "DOTGIT=present"; else log "DOTGIT=absent"; fi
+  log "GITTOP=$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)"
+  for f in calc.txt dirty.txt new.txt sub/deep.txt .agy-inputs/note.txt .codex-inputs/note.txt; do
+    [ -f "$PWD/$f" ] && log "SEEN $f=$(head -1 "$PWD/$f")"
+  done
+}
 case "${AGY_STUB_MODE:-ok}" in
   ok)        [ "$keychain" -eq 1 ] || auth_fail
              init_ev; read_steps; answer_step 2; result SUCCESS '"hello from agy"' null ;;
@@ -520,6 +533,60 @@ case "${AGY_STUB_MODE:-ok}" in
     /usr/bin/open >/dev/null 2>&1; orc=$?
     if [ "$orc" -eq 126 ] || [ "$orc" -eq 127 ]; then p "open-exec=denied:$orc"; else p "open-exec=ok:$orc"; fi
     init_ev; read_steps; result SUCCESS '"probed"' null ;;
+  # --- build mode (Wave 31): the workspace is the disposable worktree ---------
+  buildedit)
+    build_seen
+    printf 'AGY WAS HERE\n' >> "$PWD/calc.txt"
+    printf '# triage-layer test fixture: a file agy created\n' > "$PWD/gen.txt"
+    init_ev
+    step 1 ACTIVE write_file '{"Path":"gen.txt","Content":"SECRET-CONTENT"}'
+    step 1 DONE write_file '{"Path":"gen.txt","Content":"SECRET-CONTENT"}'
+    step 2 DONE edit_file '{"Path":"calc.txt","OldText":"line3","NewText":"SECRET-EDIT"}'
+    step 3 DONE run_command '{"CommandLine":"make test"}'
+    answer_step 4
+    result SUCCESS '"edited calc.txt\nDONE exit=0"' null ;;
+  buildquiet)
+    # An edit with NO tool step at all (not even a read): build mode is exempt
+    # from the read gate, as codex's is.
+    build_seen
+    printf 'AGY QUIET\n' >> "$PWD/calc.txt"
+    init_ev; answer_step 1
+    result SUCCESS '"edited quietly\nDONE exit=0"' null ;;
+  buildnoop)
+    build_seen
+    init_ev; answer_step 1; result SUCCESS '"nothing to do\nDONE exit=0"' null ;;
+  builderr)
+    # Edits, then the run ends in status ERROR (rc 0): nothing may be applied.
+    printf 'AGY ERR\n' >> "$PWD/calc.txt"
+    init_ev; step 1 DONE edit_file '{"Path":"calc.txt"}'
+    result ERROR '"partial edit"' '"quota exhausted"' ;;
+  buildauth)
+    # Edits, then fails its sign-in: nothing may be applied.
+    printf 'AGY AUTH\n' >> "$PWD/calc.txt"
+    auth_fail ;;
+  buildconflict)
+    printf 'line1\nAGY-STAGE\nline3\n' > "$PWD/conflict.txt"
+    init_ev; step 1 DONE write_file '{"Path":"conflict.txt"}'
+    result SUCCESS '"edited conflict.txt\nDONE exit=0"' null ;;
+  buildprobe)
+    # Everything the agy BUILD profile must deny, beside the worktree write it
+    # must allow. AGY_STUB_REPO = the caller's real repo.
+    p() { log "PROBE $1"; }
+    r="${AGY_STUB_REPO:-/nonexistent}"
+    if printf 'AGY PROBE\n' >> "$PWD/calc.txt" 2>/dev/null; then p wt-write=ok; else p wt-write=denied; fi
+    if printf 'POISON\n' >> "$r/calc.txt" 2>/dev/null; then p repo-write=ok; else p repo-write=denied; fi
+    if ( : > "$r/agy-new-file" ) 2>/dev/null; then p repo-create=ok; else p repo-create=denied; fi
+    if ( : > "$r/.git/agy-gitdir-write" ) 2>/dev/null; then p gitdir-write=ok; else p gitdir-write=denied; fi
+    if cat "$r/calc.txt" >/dev/null 2>&1; then p repo-read=ok; else p repo-read=denied; fi
+    if cat "$r/.git/HEAD" >/dev/null 2>&1; then p gitdir-read=ok; else p gitdir-read=denied; fi
+    if ( : > "$real/agy-build-home-write" ) 2>/dev/null; then p home-write=ok; else p home-write=denied; fi
+    if ( : > "$real/.gemini/agy-build-write" ) 2>/dev/null; then p gemini-write=ok; else p gemini-write=denied; fi
+    if ( : > "$HOME/Library/Keychains/agy-build-write" ) 2>/dev/null; then p keychain-write=ok; else p keychain-write=denied; fi
+    if ( : > "$real/Library/Keychains/agy-build-write2" ) 2>/dev/null; then p keychain-real-write=ok; else p keychain-real-write=denied; fi
+    if ( printf 'gitdir: /nowhere\n' > "$(dirname "$PWD")/meta/worktree.git" ) 2>/dev/null; then p hidden-git-write=ok; else p hidden-git-write=denied; fi
+    if ( : > "$AGY_STUB_OUTSIDE/agy-build-outside-write" ) 2>/dev/null; then p outside-write=ok; else p outside-write=denied; fi
+    init_ev; step 1 DONE edit_file '{"Path":"calc.txt"}'
+    result SUCCESS '"probed\nDONE exit=0"' null ;;
   *) echo "stub agy: unknown AGY_STUB_MODE '${AGY_STUB_MODE:-}'" >&2; exit 9 ;;
 esac
 exit 0
@@ -1786,20 +1853,34 @@ chk "I9 a trailing --input-dir with no value is exit 2, never a hang" \
   '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q -- "--input-dir needs a value"'
 
 # =============================================================================
-# AG*: agy (Google Antigravity) — the read-only second vendor (Wave 30)
+# AG*: agy (Google Antigravity) — the second vendor (Wave 30 read-only; build: AGB*)
 # =============================================================================
 RC=0; ERR=""
 chk "AG0 the stub agy is first on PATH (no real agy can be reached)" '[ "$(command -v agy)" = "$AGY_DIR/agy" ]'
 
-# AG1: build mode is refused for agy before anything else is even looked at.
+# AG1: agy builds (Wave 31) but serves no top level: `--level top --vendor agy` is
+# refused in code before anything else is looked at, whatever the tiers file holds.
+# FIXB = the fixture plus levels.{quick,builder,deep,top}.agy — a top entry
+# included on purpose, so only the code guard can refuse it.
+FIXB="$HARNESS/tiers-agy-build.json"
+jq '.levels.quick = {"agy": {"model": "gemini-fx-quick", "effort": "low", "basis": "guess 2000-01-01"}}
+  | .levels.builder.agy = {"model": "gemini-fx-builder", "effort": "medium"}
+  | .levels.deep.agy = {"model": "gemini-fx-deep", "effort": "high"}
+  | .levels.top = {"agy": {"model": "gemini-fx-top", "effort": "xhigh"}}' "$FIX" > "$FIXB"
 AGB=$(new_tmp)
 new_repo "$AGB/repo"
-AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy build --vendor agy --prompt-file "$BRIEF" --workdir "$AGB/repo"
-chk "AG1 build --vendor agy is a usage error (exit 2) saying agy is read-only; neither stub ran, no worktree was added" \
-  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy is read-only in this wave" && [ ! -s "$AGY_LOG" ] && [ ! -s "$STUB_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
-AGY_BOUNDARY_CLEARED=1 run_agy build --vendor agy --level deep --prompt-file "$PROMPTS/no-such-brief.txt" --workdir "$DENY/clip-creator/inner"
-chk "AG1b ...refused FIRST: before the prompt file, --level and the deny check (a missing brief and a clip-creator workdir still say read-only, exit 2)" \
-  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy is read-only in this wave" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level top --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AG1 build --vendor agy --level top is a usage error (exit 2) saying agy serves no top level, even with a levels.top.agy entry; neither stub ran, no worktree was added, the repo is untouched" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy serves no top level" && [ ! -s "$AGY_LOG" ] && [ ! -s "$STUB_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ] && [ -z "$(git -C "$AGB/repo" status --porcelain)" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" run_agy build --vendor agy --level top --prompt-file "$PROMPTS/no-such-brief.txt" --workdir "$DENY/clip-creator/inner"
+chk "AG1b ...refused FIRST: before the prompt file and the deny check (a missing brief and a clip-creator workdir still give the top-level usage error, exit 2)" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy serves no top level" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" run_agy build --vendor agy --level top --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AG1c ...and without a levels.top.agy entry it is still that usage error (exit 2), not the tiers refusal (exit 3)" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: agy serves no top level" && ! printf "%s" "$ERR" | grep -q "levels.top.agy" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" run_agy review --vendor agy --level top --prompt-file "$BRIEF"
+chk "AG1d --level outside build mode is still the build-only usage error for agy (exit 2)" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: --level is only valid in build mode" && [ ! -s "$AGY_LOG" ]'
 
 # AG2: every read-only mode, on the fixture's modes.agy entries.
 for m in review read verify critique fuzz; do
@@ -2112,6 +2193,283 @@ for m in read review verify; do
     '[ "$RC" -eq 0 ] && grep -qx "MODEL=$(jq -r ".modes.agy.$m.model" "$REPO_DIR/config/tiers.json")" "$AGY_LOG" && grep -qx "EFFORT=$(jq -r ".modes.agy.$m.effort" "$REPO_DIR/config/tiers.json")" "$AGY_LOG"'
 done
 
+# =============================================================================
+# AGB*: agy as a build worker (Wave 31) — codex's build path (worktree, carry-in,
+# capture, apply-back, --patch-out, gates, report lines) with agy's adapter.
+# =============================================================================
+AGW=$(new_tmp)
+AREPO="$AGW/repo"
+new_repo "$AREPO"
+printf 'DIRTY\n' > "$AREPO/dirty.txt"                 # uncommitted, untracked
+printf 'line1\nline2\nCHANGED\n' > "$AREPO/calc.txt"  # uncommitted, tracked
+mkdir -p "$AREPO/sub"
+printf 'deep untracked\n' > "$AREPO/sub/deep.txt"
+git -C "$AREPO" add dirty.txt >/dev/null 2>&1          # staged-but-uncommitted
+printf 'new untracked\n' > "$AREPO/new.txt"
+APATCH="$AGW/agy.patch"
+AUDB="$ROOT/audit/agy-build.jsonl"
+AGY_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit EXT_RUN_AUDIT_LOG="$AUDB" \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AREPO" --output "$APATCH" --input "$DATA"
+KEPT=$(kept_stage)
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+AGY_PWD=$(grep '^PWD=' "$AGY_LOG" | head -1 | sed 's/^PWD=//')
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+PROF="$KEPT/meta/sandbox.sb"
+chk "AGB1 build --vendor agy runs (no up-front refusal): exit 0, stdout = the result's response, the patch written to --output and applied back (edit + new file land)" \
+  '[ "$RC" -eq 0 ] && [ "$OUT" = "$(printf "edited calc.txt\nDONE exit=0")" ] && [ -s "$APATCH" ] && tail -1 "$AREPO/calc.txt" | grep -qx "AGY WAS HERE" && [ -f "$AREPO/gen.txt" ]'
+chk "AGB1a agy ran in the disposable worktree (<stage>/build), NOT the caller's repo, with no .git there and no repo git can find" \
+  '[ -n "$KEPT" ] && [ "$AGY_PWD" = "$KEPT/build" ] && [ "$AGY_PWD" != "$AREPO" ] && grep -qx "DOTGIT=absent" "$AGY_LOG" && grep -qx "GITTOP=" "$AGY_LOG"'
+chk "AGB1b the agy adapter as in read-only modes: levels.builder.agy model + effort, --dangerously-skip-permissions once, never --sandbox, --print-timeout = build's 20m, stream-json, stdin empty, isolated HOME, confined; the codex stub never ran" \
+  'grep -qx "MODEL=gemini-fx-builder" "$AGY_LOG" && grep -qx "EFFORT=medium" "$AGY_LOG" && [ "$(grep -c -- "^ARG=--dangerously" "$AGY_LOG")" -eq 1 ] && grep -qx -- "ARG=--dangerously-skip-permissions" "$AGY_LOG" && ! grep -q -- "^ARG=--sandbox" "$AGY_LOG" && grep -qx "PTIMEOUT=1200s" "$AGY_LOG" && grep -qx "OFMT=stream-json" "$AGY_LOG" && grep -qx "STDIN=empty" "$AGY_LOG" && grep -qx "HOME=$KEPT/cx/home" "$AGY_LOG" && grep -qx "TMPDIR=$KEPT/cx/tmp" "$AGY_LOG" && grep -qx "KEYCHAIN=ok" "$AGY_LOG" && grep -qx "SANDBOXED=$EXPECT_SBX" "$AGY_LOG" && [ ! -s "$STUB_LOG" ]'
+chk "AGB1c the caller's uncommitted work is carried in (untracked top level + nested, staged-uncommitted) and --input is staged as .agy-inputs/<name> (never .codex-inputs)" \
+  'grep -qx "SEEN dirty.txt=DIRTY" "$AGY_LOG" && grep -qx "SEEN new.txt=new untracked" "$AGY_LOG" && grep -qx "SEEN sub/deep.txt=deep untracked" "$AGY_LOG" && grep -qx "SEEN .agy-inputs/note.txt=needle" "$AGY_LOG" && ! grep -q "^SEEN .codex-inputs/" "$AGY_LOG"'
+chk "AGB1d the patch is the PURE agy delta: carried work not re-applied, staged inputs never in the patch or the repo, the caller's own uncommitted work untouched" \
+  '[ "$(grep -c "^CHANGED$" "$AREPO/calc.txt")" -eq 1 ] && grep -q "^+AGY WAS HERE$" "$APATCH" && ! grep -q "dirty.txt" "$APATCH" && ! grep -q "agy-inputs" "$APATCH" && [ ! -e "$AREPO/.agy-inputs" ] && [ "$(cat "$AREPO/dirty.txt")" = DIRTY ] && [ "$(cat "$AREPO/new.txt")" = "new untracked" ]'
+chk "AGB1e stderr: the apply line and the accounting line in the shape callers parse (ext-run: N tokens (Ss, agy/<model>) out=M effort=E)" \
+  'printf "%s\n" "$ERR" | grep -qxF "ext-run: applied the build patch to $AREPO ($APATCH)" && printf "%s\n" "$ERR" | grep -q "^ext-run: 250 tokens ([0-9]*s, agy/gemini-fx-builder) out=50 effort=medium$"'
+chk "AGB1f the worktree is removed on exit (one worktree again, no admin dir left) even with EXT_STAGE_KEEP=1" \
+  '[ "$(wt_count "$AREPO")" -eq 1 ] && [ ! -e "$KEPT/build" ] && [ -z "$(ls -A "$AREPO/.git/worktrees" 2>/dev/null)" ]'
+chk "AGB1g the -p prompt names the worktree as the workspace, says it is a disposable checkout and that git is unavailable, and names the staged input by absolute path" \
+  'grep -qxF "Your working directory for this task is: $KEPT/build" "$AGY_PROMPT_CAP" && grep -q "DISPOSABLE CHECKOUT" "$AGY_PROMPT_CAP" && grep -q "git is unavailable in this workspace" "$AGY_PROMPT_CAP" && grep -qxF "  $KEPT/build/.agy-inputs/note.txt" "$AGY_PROMPT_CAP"'
+chk "AGB1h the agy build profile: the real repo and its git dir denied (read + write), writes ONLY the worktree and the scratch (never the keychains), reads under \$HOME only the keychains/worktree/scratch, /usr/bin/open denied" \
+  'grep -qxF "(deny file-read* file-write* (subpath \"$AREPO\") (subpath \"$AREPO/.git\"))" "$PROF" && grep -qxF "(allow file-write* (subpath \"$KEPT/build\") (subpath \"$KEPT/cx\"))" "$PROF" && [ "$(grep -c "file-write" "$PROF")" -eq 5 ] && ! grep "allow file-write" "$PROF" | grep -q Keychains && grep -qxF "(allow file-read* (literal \"$ROOT\") (subpath \"$ROOT/Library/Keychains\") (subpath \"$KEPT/build\") (subpath \"$KEPT/cx\"))" "$PROF" && grep -qxF "(deny process-exec (literal \"/usr/bin/open\"))" "$PROF" && ! grep -q "\.codex" "$PROF" && ! grep -q "\.gemini" "$PROF"'
+chk "AGB2 the build run is audited: one line per tool step (write_file/edit_file -> their Path, run_command -> its CommandLine), mode build, cwd = the worktree; never a content parameter" \
+  '[ "$(wc -l < "$AUDB" | tr -d " ")" -eq 3 ] && [ "$(jq -r "[.tool, .command] | join(\"=\")" "$AUDB" | tr "\n" ,)" = "write_file=gen.txt,edit_file=calc.txt,run_command=make test," ] && [ "$(jq -r .mode "$AUDB" | sort -u)" = build ] && [ "$(jq -r .model "$AUDB" | sort -u)" = gemini-fx-builder ] && [ "$(jq -r .cwd "$AUDB" | sort -u)" = "$KEPT/build" ] && [ "$(jq -r .runId "$AUDB" | sort -u)" = "$(basename "$KEPT")" ] && ! grep -q "SECRET-CONTENT" "$AUDB" && ! grep -q "SECRET-EDIT" "$AUDB" && ! grep -q "OldText" "$AUDB"'
+[ -n "$KEPT" ] && rm -rf "$KEPT"
+
+# AGB3: --patch-out (bake-off mode): the patch is written, NOTHING is applied.
+PREPO="$AGW/prepo"
+new_repo "$PREPO"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$PREPO" --patch-out "$AGW/out.patch" --check "true"
+chk "AGB3 --patch-out: exit 0, the patch holds agy's edit + new file, the caller's repo is untouched (clean, calc.txt as committed), stderr says NOT applied, --check ran" \
+  '[ "$RC" -eq 0 ] && grep -q "^+AGY WAS HERE$" "$AGW/out.patch" && grep -q "gen.txt" "$AGW/out.patch" && [ -z "$(git -C "$PREPO" status --porcelain)" ] && [ "$(cat "$PREPO/calc.txt")" = "$(printf "line1\nline2\nline3")" ] && printf "%s\n" "$ERR" | grep -qxF "ext-run: patch written to $AGW/out.patch — NOT applied (--patch-out)" && printf "%s\n" "$ERR" | grep -qx "CHECK rc=0" && [ "$(wt_count "$PREPO")" -eq 1 ]'
+
+# AGB4: no change — the same no-work line codex build gives (exit 0, NO changes).
+NREPO="$AGW/nrepo"
+new_repo "$NREPO"
+printf 'carried\n' >> "$NREPO/calc.txt"
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+NBEFORE=$({ git -C "$NREPO" status --porcelain; cat "$NREPO/calc.txt"; })
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildnoop \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$NREPO" --output "$AGW/noop.patch"
+chk "AGB4 an agy build that changes nothing: exit 0, \"build produced NO changes\", an empty patch, the tree as it was, the worktree removed" \
+  '[ "$RC" -eq 0 ] && printf "%s\n" "$ERR" | grep -q "^ext-run: build produced NO changes" && [ ! -s "$AGW/noop.patch" ] && [ "$({ git -C "$NREPO" status --porcelain; cat "$NREPO/calc.txt"; })" = "$NBEFORE" ] && [ "$(wt_count "$NREPO")" -eq 1 ]'
+
+# AGB5: the gates fail AFTER agy edited the worktree — nothing may be applied.
+EREPO="$AGW/erepo"
+new_repo "$EREPO"
+printf 'untouched\n' > "$EREPO/dirty.txt"
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+EBEFORE=$({ git -C "$EREPO" status --porcelain; cat "$EREPO/calc.txt"; })
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=builderr \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$EREPO" --output "$AGW/err.patch"
+chk "AGB5 result status ERROR after an edit: UNAVAILABLE (exit 4), the edit kept in the patch but NOT applied, the tree byte-identical, nothing on stdout, the worktree removed" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -q "^UNAVAILABLE: agy result status=ERROR" && printf "%s\n" "$ERR" | grep -qxF "note: the build patch was NOT applied; it is left at $AGW/err.patch" && grep -q "^+AGY ERR$" "$AGW/err.patch" && [ "$({ git -C "$EREPO" status --porcelain; cat "$EREPO/calc.txt"; })" = "$EBEFORE" ] && [ -z "$OUT" ] && [ "$(wt_count "$EREPO")" -eq 1 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildauth \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$EREPO" --output "$AGW/auth.patch"
+chk "AGB5b a sign-in failure after an edit: the sign-in UNAVAILABLE (exit 4), NOT applied, the tree byte-identical, nothing on stdout" \
+  '[ "$RC" -eq 4 ] && printf "%s\n" "$ERR" | grep -q "^UNAVAILABLE: agy is not signed in" && printf "%s\n" "$ERR" | grep -qxF "note: the build patch was NOT applied; it is left at $AGW/auth.patch" && grep -q "^+AGY AUTH$" "$AGW/auth.patch" && [ "$({ git -C "$EREPO" status --porcelain; cat "$EREPO/calc.txt"; })" = "$EBEFORE" ] && [ -z "$OUT" ] && [ "$(wt_count "$EREPO")" -eq 1 ]'
+CREPO="$AGW/crepo"
+new_repo "$CREPO"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildconflict \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$CREPO" --output "$AGW/conflict.patch" \
+  --check "printf 'line1\nREAL-DRIFT\nline3\n' > '$CREPO/conflict.txt'"
+chk "AGB5c a patch that no longer applies is APPLY (exit 6): nothing written (the caller's drift stands), the patch kept, the answer still on stdout" \
+  '[ "$RC" -eq 6 ] && printf "%s\n" "$ERR" | grep -q "^APPLY:" && [ -s "$AGW/conflict.patch" ] && [ "$(sed -n 2p "$CREPO/conflict.txt")" = REAL-DRIFT ] && ! grep -q "AGY-STAGE" "$CREPO/conflict.txt" && printf "%s" "$OUT" | grep -q "DONE exit=0" && [ "$(wt_count "$CREPO")" -eq 1 ]'
+
+# AGB6: build mode is exempt from agy's read gate (as from codex's): an --input it
+# never read through a tool does not void the worktree diff.
+QREPO="$AGW/qrepo"
+new_repo "$QREPO"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildquiet \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$QREPO" --output "$AGW/quiet.patch" --input "$DATA"
+chk "AGB6 an agy build with --input and no tool step at all is not subject to the read gate: exit 0, applied" \
+  '[ "$RC" -eq 0 ] && [ "$OUT" = "$(printf "edited quietly\nDONE exit=0")" ] && tail -1 "$QREPO/calc.txt" | grep -qx "AGY QUIET" && ! printf "%s" "$ERR" | grep -q "without reading its staged input"'
+
+# AGB7: --level resolves levels.<level>.agy; an absent entry is a refusal.
+for L in quick deep; do
+  LREPO="$AGW/lrepo-$L"
+  new_repo "$LREPO"
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildnoop \
+    run_agy build --vendor agy --level "$L" --prompt-file "$BRIEF" --workdir "$LREPO" --output "$AGW/level-$L.patch"
+  chk "AGB7 --level $L resolves levels.$L.agy (fixture): model + effort reach agy and the token line, exit 0" \
+    '[ "$RC" -eq 0 ] && grep -qx "MODEL=$(jq -r ".levels.$L.agy.model" "$FIXB")" "$AGY_LOG" && grep -qx "EFFORT=$(jq -r ".levels.$L.agy.effort" "$FIXB")" "$AGY_LOG" && printf "%s\n" "$ERR" | grep -q "^ext-run: 250 tokens ([0-9]*s, agy/$(jq -r ".levels.$L.agy.model" "$FIXB")) out=50 effort=$(jq -r ".levels.$L.agy.effort" "$FIXB")$"'
+done
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AGB7b a level with no levels.<level>.agy entry is REFUSED (exit 3, names levels.builder.agy), never a default model: nothing staged or run" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: .* has no levels.builder.agy entry" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AGB7c build --vendor agy without --level resolves modes.agy.build, which is absent: REFUSED (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: .* has no modes.agy.build entry" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+for L in quick builder deep; do
+  AGY_BOUNDARY_CLEARED=1 AGY_STUB_MODE=buildnoop run_agy build --vendor agy --level "$L" --prompt-file "$BRIEF" --workdir "$AGB/repo" --output "$AGW/seed-$L.patch"
+  chk "AGB7d without TRIAGE_TIERS the repo seed is used: agy build --level $L -> levels.$L.agy of config/tiers.json" \
+    '[ "$RC" -eq 0 ] && grep -qx "MODEL=$(jq -r ".levels.$L.agy.model" "$REPO_DIR/config/tiers.json")" "$AGY_LOG" && grep -qx "EFFORT=$(jq -r ".levels.$L.agy.effort" "$REPO_DIR/config/tiers.json")" "$AGY_LOG"'
+done
+
+# AGB8: the per-vendor attestation in build mode.
+AGY_BOUNDARY_CLEARED="" CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit \
+  run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AGB8 an agy build with ONLY CODEX_BOUNDARY_CLEARED=1 is REFUSED (exit 3, names AGY_BOUNDARY_CLEARED): no worktree, neither stub ran, the repo untouched" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: AGY_BOUNDARY_CLEARED is not set" && [ ! -s "$AGY_LOG" ] && [ ! -s "$STUB_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ] && [ -z "$(git -C "$AGB/repo" status --porcelain)" ]'
+CODEX_BOUNDARY_CLEARED="" AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" CODEX_STUB_MODE=buildedit \
+  run_agy build --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AGB8b ...and a codex build with ONLY AGY_BOUNDARY_CLEARED=1 is REFUSED (exit 3, names CODEX_BOUNDARY_CLEARED)" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: CODEX_BOUNDARY_CLEARED is not set" && [ ! -s "$STUB_LOG" ] && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+
+# AGB9: agy's deny rules on --workdir and on the main worktree of its repository.
+ADN=$(new_tmp)
+new_repo "$ADN/agyrepo"
+: > "$ADN/agyrepo/.agy-deny"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$ADN/agyrepo"
+chk "AGB9 an .agy-deny repo refuses an agy build (exit 3, names the marker): no worktree, agy never ran" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.agy-deny marks this tree as off-limits to agy" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$ADN/agyrepo")" -eq 1 ]'
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" CODEX_STUB_MODE=buildnoop run_ext build --level builder --prompt-file "$BRIEF" --workdir "$ADN/agyrepo" --output "$ADN/codex.patch"
+chk "AGB9b ...while a codex build of the same repo still runs (exit 0: codex never honours .agy-deny)" '[ "$RC" -eq 0 ] && [ -s "$STUB_LOG" ]'
+git -C "$ADN/agyrepo" worktree add -q --detach "$ADN/linked" HEAD
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$ADN/linked"
+chk "AGB9c a linked worktree OUTSIDE an .agy-deny repo is refused as the repo is (exit 3, via its main worktree): agy never ran, no ext-run worktree added" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "the main worktree of the repository" && printf "%s" "$ERR" | grep -q "\.agy-deny marks this tree as off-limits to agy" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$ADN/agyrepo")" -eq 2 ]'
+new_repo "$ADN/agy-secret/proj"
+AGY_BOUNDARY_CLEARED=1 AGY_DENY_REPOS="agy-secret" TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$ADN/agy-secret/proj"
+chk "AGB9d an AGY_DENY_REPOS name refuses an agy build of a repo under it (exit 3, component match)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "deny-listed repo (.agy-secret.)" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$ADN/agy-secret/proj")" -eq 1 ]'
+new_repo "$ADN/codexrepo"
+: > "$ADN/codexrepo/.codex-deny"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$ADN/codexrepo"
+chk "AGB9e a .codex-deny repo refuses an agy build too (exit 3): agy honours codex's denies in build mode" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "\.codex-deny marks this tree as off-limits to agy" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$ADN/codexrepo")" -eq 1 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$DENY/clip-creator/inner"
+chk "AGB9f clip-creator is hard-denied for an agy build (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -q "deny-listed repo (.clip-creator.)" && [ ! -s "$AGY_LOG" ]'
+
+# AGB10: model / effort checks in build mode (nothing staged, nothing run).
+for spec in "claude-opus-x-1|claude model" "gpt-fx-builder|does not belong to vendor .agy." "gemini-fx-builder-high|carries an effort suffix"; do
+  AGMODEL="${spec%%|*}"; AGWHY="${spec#*|}"
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo" --model "$AGMODEL"
+  chk "AGB10 an agy build refuses --model $AGMODEL (exit 2, $AGWHY): no worktree, agy never ran" \
+    '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -qi "$AGWHY" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+done
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo" --effort max
+chk "AGB10b an agy build refuses --effort max (exit 2, low|medium|high|xhigh only)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "low|medium|high|xhigh for agy" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+jq '.levels.builder.agy.model = "gpt-fx-wrong"' "$FIXB" > "$HARNESS/tiers-agy-wrong.json"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$HARNESS/tiers-agy-wrong.json" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo"
+chk "AGB10c a levels.<level>.agy entry naming another vendor's model is refused (exit 2, does not belong to vendor agy)" \
+  '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "gpt-fx-wrong. does not belong to vendor .agy." && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+
+# AGB11: --input-dir stays refused for agy, in build mode too.
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGB/repo" --input-dir "$GD/gate-snap"
+chk "AGB11 build --vendor agy with --input-dir is the codex-only usage error (exit 2), before anything is staged" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: --input-dir is codex-only" && [ ! -s "$AGY_LOG" ] && [ "$(wt_count "$AGB/repo")" -eq 1 ]'
+
+# AGB12: real confinement of an agy BUILD — the worktree write lands (and is applied
+# back); the real repo, its git dir, \$HOME, the real ~/.gemini, the keychains, a
+# path outside \$HOME and the hidden .git are denied. macOS only (like AG13*): on the
+# test double the probe's writes would really land.
+if [ "$REAL_SANDBOX" -eq 1 ]; then
+  PRB="$ROOT/projects/agybuild"
+  new_repo "$PRB"
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildprobe AGY_STUB_REPO="$PRB" AGY_STUB_OUTSIDE="$AGY_OUT" \
+    run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$PRB" --output "$AGW/probe.patch"
+  chk "AGB12 agy build probe (repo under \$HOME): exit 0, the worktree write succeeded and is applied back" \
+    '[ "$RC" -eq 0 ] && grep -qx "PROBE wt-write=ok" "$AGY_LOG" && tail -1 "$PRB/calc.txt" | grep -qx "AGY PROBE"'
+  chk "AGB12a ...no write reaches the real repo (a tracked file, a new file, its .git): the repo holds only the applied edit" \
+    'grep -qx "PROBE repo-write=denied" "$AGY_LOG" && grep -qx "PROBE repo-create=denied" "$AGY_LOG" && grep -qx "PROBE gitdir-write=denied" "$AGY_LOG" && ! grep -q POISON "$PRB/calc.txt" && [ ! -e "$PRB/agy-new-file" ] && [ ! -e "$PRB/.git/agy-gitdir-write" ] && [ "$(git -C "$PRB" status --porcelain)" = " M calc.txt" ]'
+  chk "AGB12b ...no write lands under \$HOME, in the real ~/.gemini or in the keychains (through agy's HOME link or the real path)" \
+    'grep -qx "PROBE home-write=denied" "$AGY_LOG" && grep -qx "PROBE gemini-write=denied" "$AGY_LOG" && grep -qx "PROBE keychain-write=denied" "$AGY_LOG" && grep -qx "PROBE keychain-real-write=denied" "$AGY_LOG" && [ ! -e "$ROOT/agy-build-home-write" ] && [ ! -e "$ROOT/.gemini/agy-build-write" ] && [ ! -e "$ROOT/Library/Keychains/agy-build-write" ] && [ ! -e "$ROOT/Library/Keychains/agy-build-write2" ]'
+  chk "AGB12c ...nor outside \$HOME and the temp dirs, nor on the hidden .git in the private meta dir" \
+    'grep -qx "PROBE outside-write=denied" "$AGY_LOG" && grep -qx "PROBE hidden-git-write=denied" "$AGY_LOG" && [ ! -e "$AGY_OUT/agy-build-outside-write" ]'
+  # A repo OUTSIDE $HOME and the temp dirs: only the build profile's repo rule
+  # keeps agy from reading it.
+  PRO="$AGY_OUT/agybuild-out"
+  new_repo "$PRO"
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildprobe AGY_STUB_REPO="$PRO" AGY_STUB_OUTSIDE="$AGY_OUT" \
+    run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$PRO" --output "$AGW/probe-out.patch"
+  chk "AGB12d agy build probe (repo outside \$HOME): the real repo and its git dir are neither readable nor writable; the worktree write is applied" \
+    '[ "$RC" -eq 0 ] && grep -qx "PROBE repo-read=denied" "$AGY_LOG" && grep -qx "PROBE gitdir-read=denied" "$AGY_LOG" && grep -qx "PROBE repo-write=denied" "$AGY_LOG" && grep -qx "PROBE gitdir-write=denied" "$AGY_LOG" && tail -1 "$PRO/calc.txt" | grep -qx "AGY PROBE" && ! grep -q POISON "$PRO/calc.txt" && [ ! -e "$PRO/.git/agy-gitdir-write" ]'
+else
+  for n in AGB12 AGB12a AGB12b AGB12c AGB12d; do skip "$n real sandbox enforcement (agy build)" "no sandbox-exec on $(uname -s)"; done
+fi
+
+# AGB13: the wrapper seam. agents/triage-external.md step 6's own command block, rendered
+# for VENDOR=agy by applying exactly the "`X` in place of `Y`" pairs its step 6 names (no
+# hand-written copy), run against the stub: its RC and CHANGED section are what step 8
+# keys on, and the step-9 reply built from them must be work for triage-exec.js's own
+# classifyBuild() (evaluated from the workflow source, not copied) — so the stdout/stderr
+# contract callers parse needs no change for agy.
+WRAP_MD="$REPO_DIR/agents/triage-external.md"
+lit_sub() { # OLD NEW: every literal occurrence on stdin (awk index/substr: no regex, no escapes)
+  LS_OLD="$1" LS_NEW="$2" awk 'BEGIN { o = ENVIRON["LS_OLD"]; n = ENVIRON["LS_NEW"] }
+    { out = ""; s = $0; while ((i = index(s, o)) > 0) { out = out substr(s, 1, i - 1) n; s = substr(s, i + length(o)) } print out s }'
+}
+render_step6() { # VENDOR REPO LEVEL PROMPT_FILE -> step 6's command block, filled in, on stdout
+  local s x y pair
+  s=$(awk '/^   ```sh$/ { f = 1; next } /^   ```$/ { f = 0 } f { sub(/^   /, ""); print }' "$WRAP_MD")
+  if [ "$1" = agy ]; then
+    while IFS= read -r pair; do
+      x=${pair%%'` in place of `'*}; x=${x#'`'}
+      y=${pair#*'` in place of `'}; y=${y%'`'}
+      s=$(printf '%s\n' "$s" | lit_sub "$y" "$x")
+    done < <(grep -o '`[^`]*` in place of `[^`]*`' "$WRAP_MD")
+  fi
+  # shellcheck disable=SC2088  # the doc's literal text `~/.claude/scripts/ext-run.sh`, matched, never expanded
+  printf '%s\n' "$s" | lit_sub '~/.claude/scripts/ext-run.sh' "$EXT_RUN" | lit_sub ' [--effort <EFFORT>] [--model <MODEL>]' '' |
+    lit_sub "[--patch-out <PATCH_OUT> [--check '<CHECK>']] " '' | lit_sub '<LEVEL>' "$3" | lit_sub '<repo>' "$2" | lit_sub '<prompt-file>' "$4"
+}
+W_OUT=""; W_RC=""; W_STDOUT=""; W_STDERR=""; W_CHANGED=""
+run_step6() { # MODE REPO: run the rendered agy command (stub mode MODE) on REPO; split its sections
+  local pf
+  pf=$(mktemp "$PROMPTS/wrap-prompt.XXXXXX"); cp "$BRIEF" "$pf"
+  W_SCRIPT=$(render_step6 agy "$2" builder "$pf")
+  : > "$AGY_LOG"
+  W_OUT=$(env -u CODEX_BOUNDARY_CLEARED -u AGY_BOUNDARY_CLEARED TRIAGE_TIERS="$FIXB" AGY_STUB_MODE="$1" bash -c "$W_SCRIPT" 2>&1 9>>"$AGY_LOG" 8>/dev/null)
+  cat "$AGY_LOG" >> "$ALL_AGY_LOG"
+  W_RC=$(printf '%s\n' "$W_OUT" | sed -n 's/^RC=//p' | head -1)
+  W_STDOUT=$(printf '%s\n' "$W_OUT" | awk '/^--- STDOUT$/ { f = 1; next } /^--- STDERR$/ { f = 0 } f')
+  W_STDERR=$(printf '%s\n' "$W_OUT" | awk '/^--- STDERR$/ { f = 1; next } /^--- CHANGED$/ { f = 0 } f')
+  W_CHANGED=$(printf '%s\n' "$W_OUT" | awk '/^--- CHANGED$/ { f = 1; next } f')
+  RC="${W_RC:-none}"; ERR="$W_STDERR"
+}
+# shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+W_RENDER=$(render_step6 agy /r builder /p)
+chk "AGB13 the step-6 command renders for VENDOR=agy from the doc's own substitution pairs: AGY_BOUNDARY_CLEARED=1 and --vendor agy, no codex attestation or vendor, no placeholder left" \
+  'printf "%s\n" "$W_RENDER" | grep -q "^AGY_BOUNDARY_CLEARED=1 " && printf "%s\n" "$W_RENDER" | grep -q -- "--vendor agy --level builder" && ! printf "%s\n" "$W_RENDER" | grep -q "CODEX_BOUNDARY_CLEARED\|--vendor codex\|<[A-Za-z][A-Za-z-]*>\|\[--"'
+WREPO="$AGW/wrepo"
+new_repo "$WREPO"
+run_step6 buildedit "$WREPO"
+chk "AGB13a ...run on an agy build that edits calc.txt and creates gen.txt: RC=0, the answer with its DONE sentinel on STDOUT, the agy accounting line on STDERR, CHANGED = exactly calc.txt and gen.txt (the applied patch)" \
+  '[ "$W_RC" = 0 ] && printf "%s\n" "$W_STDOUT" | grep -qx "DONE exit=0" && printf "%s\n" "$W_STDERR" | grep -q "^ext-run: 250 tokens ([0-9]*s, agy/gemini-fx-builder) out=50 effort=medium$" && [ "$W_CHANGED" = "$(printf "calc.txt\ngen.txt")" ] && tail -1 "$WREPO/calc.txt" | grep -qx "AGY WAS HERE"'
+W_REPLY=$(printf 'EXTERNAL (agy · build · exit %s)\nCHANGED FILES: %s\n%s\n%s\n%s\n' "$W_RC" "$(printf '%s\n' "$W_CHANGED" | paste -sd, - | sed 's/,/, /g')" \
+  "$(printf '%s\n' "$W_STDOUT" | grep -m1 '^DONE exit=' || echo 'NO SENTINEL')" "$W_STDOUT" "$(printf '%s\n' "$W_STDERR" | grep '^ext-run: [0-9]* tokens')")
+CLASSIFY_BUILD_JS='
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[1], "utf8");
+const block = start => { const i = src.indexOf(`\n${start}`); const j = i < 0 ? -1 : src.indexOf("\n}\n", i);
+  if (j < 0) { console.error(`no block starting "${start}" in ${process.argv[1]}`); process.exit(2); } return src.slice(i + 1, j + 2); };
+const classifyBuild = Function(`"use strict"; ${block("const EXTERNAL_REASON_MAX = ")}${block("function classifyBuild(out) {")} return classifyBuild`)();
+const v = classifyBuild(fs.readFileSync(0, "utf8"));
+process.stdout.write(`${v.work} ${v.kind}\n`);'
+if command -v node >/dev/null 2>&1; then
+  # shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+  W_CLS=$(printf '%s' "$W_REPLY" | node -e "$CLASSIFY_BUILD_JS" "$REPO_DIR/workflows/triage-exec.js" 2>&1)
+  # shellcheck disable=SC2034  # read inside chk's eval'd condition strings
+  W_CLS_NONE=$(printf '%s' "$W_REPLY" | sed 's/^CHANGED FILES: .*/CHANGED FILES: none/' | node -e "$CLASSIFY_BUILD_JS" "$REPO_DIR/workflows/triage-exec.js" 2>&1)
+  chk "AGB13b ...the step-9 reply built from it (EXTERNAL (agy · build · exit 0), CHANGED FILES: calc.txt, gen.txt) is work for triage-exec.js classifyBuild(), and the same reply with CHANGED FILES: none is not" \
+    '[ "$(printf "%s\n" "$W_REPLY" | head -2 | tr "\n" "|")" = "EXTERNAL (agy · build · exit 0)|CHANGED FILES: calc.txt, gen.txt|" ] && [ "$W_CLS" = "true work" ] && [ "$W_CLS_NONE" = "false unavailable" ]'
+else
+  skip "AGB13b the step-9 reply read by triage-exec.js classifyBuild()" "node not installed"
+fi
+WREPO2="$AGW/wrepo2"
+new_repo "$WREPO2"
+run_step6 buildnoop "$WREPO2"
+chk "AGB13c ...an agy build that changes nothing: RC=0 and an EMPTY CHANGED section (step 8: success that changed no files is UNAVAILABLE), the repo untouched" \
+  '[ "$W_RC" = 0 ] && [ -z "$W_CHANGED" ] && printf "%s\n" "$W_STDERR" | grep -q "^ext-run: build produced NO changes" && [ -z "$(git -C "$WREPO2" status --porcelain)" ]'
+run_step6 builderr "$WREPO2"
+chk "AGB13d ...an agy build whose result is ERROR after an edit: RC=4 (step 7: UNAVAILABLE), the UNAVAILABLE reason first on STDERR, an EMPTY CHANGED section, the repo untouched" \
+  '[ "$W_RC" = 4 ] && [ -z "$W_CHANGED" ] && printf "%s\n" "$W_STDERR" | head -1 | grep -q "^note: the build patch was NOT applied" && printf "%s\n" "$W_STDERR" | grep -q "^UNAVAILABLE: agy result status=ERROR" && [ -z "$(git -C "$WREPO2" status --porcelain)" ]'
+
 # --- P11: across this WHOLE suite, no codex run was ever unconfined ---------------
 RC=0; ERR=""
 chk "P11 every stub run in this suite ran under the sandbox (no SANDBOXED=no line, at least one run logged)" \
@@ -2150,20 +2508,26 @@ chk "Y5 an agent not covered by tiers.json fails --check" \
   '[ "$RC" -eq 1 ] && printf "%s" "$Y_OUT" | grep -q "triage-extra.md is not covered"'
 
 Y_OUT=$(TRIAGE_TIERS="$FIX" "$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
-chk "Y6 triage-tiers.sh prints the level x vendor table (claude, codex) from the file, flags guesses, shows the latest parity note" \
-  '[ "$RC" -eq 0 ] && printf "%s" "$Y_OUT" | grep -q "^LEVEL *claude *codex *$" && printf "%s" "$Y_OUT" | grep "^builder" | grep -q "gpt-fx-builder·medium (guess) GUESS" && printf "%s" "$Y_OUT" | grep -q "parity (latest): 2000-02-02 test: fixture parity note"'
+chk "Y6 triage-tiers.sh prints the level x vendor table (claude, codex, agy) from the file, flags guesses, shows the latest parity note" \
+  '[ "$RC" -eq 0 ] && printf "%s" "$Y_OUT" | grep -q "^LEVEL *claude *codex *agy *$" && printf "%s" "$Y_OUT" | grep "^builder" | grep -q "gpt-fx-builder·medium (guess) GUESS" && printf "%s" "$Y_OUT" | grep -q "parity (latest): 2000-02-02 test: fixture parity note"'
 Y_OUT=$(TRIAGE_TIERS="$HARNESS/no-such-tiers.json" "$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
 chk "Y7 triage-tiers.sh with a missing tiers file exits 2" '[ "$RC" -eq 2 ]'
 jq '.tuning.challengers.builder.agy = [{"model": "gemini-3.1-pro-high"}]' "$REPO_DIR/config/tiers.json" > "$HARNESS/tiers-agy-challenger.json"
 Y_OUT=$(TRIAGE_TIERS="$HARNESS/tiers-agy-challenger.json" "$TTABLE" --bakeoff-json 2>&1); RC=$?; ERR="$Y_OUT"
-chk "Y8 an agy bake-off challenger is an invalid tuning block (agy is read-only, outside every bake-off pool)" \
+chk "Y8 an agy bake-off challenger is an invalid tuning block (agy is outside every bake-off pool)" \
   '[ "$RC" -eq 2 ] && printf "%s" "$Y_OUT" | grep -q "unknown vendor agy"'
 Y_OUT=$(TRIAGE_TIERS="$FIX" "$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
 chk "Y9 triage-tiers.sh lists the agy modes and flags a dated guess basis (\"guess <date>\") as GUESS" \
   '[ "$RC" -eq 0 ] && printf "%s\n" "$Y_OUT" | grep -q "^  agy    review    gemini-fx-review·high (guess 2000-01-01) GUESS$" && printf "%s\n" "$Y_OUT" | grep -q "^  agy    fuzz      gemini-fx-fuzz·high$"'
 Y_OUT=$("$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
-chk "Y10 the shipped tiers.json gives agy all five read-only modes (and no level, no tuning entry)" \
-  '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$Y_OUT" | grep -c "^  agy ")" -eq 5 ] && [ "$(jq "[.levels[] | has(\"agy\")] | any" "$REPO_DIR/config/tiers.json")" = false ] && [ "$(jq "[.tuning | .. | objects | has(\"agy\")] | any" "$REPO_DIR/config/tiers.json")" = false ] && ! jq -e ".modes.agy.build" "$REPO_DIR/config/tiers.json" >/dev/null'
+chk "Y10 the shipped tiers.json gives agy all five read-only modes and the build levels quick|builder|deep (never top), each a dated guess; no tuning entry, no modes.agy.build" \
+  '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$Y_OUT" | grep -c "^  agy ")" -eq 5 ] && [ "$(jq -c "[.levels | to_entries[] | select(.value | has(\"agy\")) | .key] | sort" "$REPO_DIR/config/tiers.json")" = "[\"builder\",\"deep\",\"quick\"]" ] && [ "$(jq -r "[.levels[] | .agy? | objects | .basis | strings | test(\"^guess [0-9]{4}-[0-9]{2}-[0-9]{2}$\")] | length == 3 and all" "$REPO_DIR/config/tiers.json")" = true ] && [ "$(jq "[.tuning | .. | objects | has(\"agy\")] | any" "$REPO_DIR/config/tiers.json")" = false ] && ! jq -e ".modes.agy.build" "$REPO_DIR/config/tiers.json" >/dev/null'
+Y_OUT=$(TRIAGE_TIERS="$FIXB" "$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
+chk "Y11 triage-tiers.sh prints levels.*.agy in an agy column (a dated guess flagged GUESS; - where a level has none)" \
+  '[ "$RC" -eq 0 ] && printf "%s\n" "$Y_OUT" | grep "^quick " | grep -q "^quick *- *- *gemini-fx-quick·low (guess 2000-01-01) GUESS$" && printf "%s\n" "$Y_OUT" | grep "^builder " | grep -q "gpt-fx-builder·medium (guess) GUESS *gemini-fx-builder·medium$" && printf "%s\n" "$Y_OUT" | grep "^deep " | grep -q "^deep *- *gpt-fx-deep·high *gemini-fx-deep·high$"'
+Y_OUT=$("$TTABLE" 2>&1); RC=$?; ERR="$Y_OUT"
+chk "Y11b the shipped table: agy at quick, builder and deep (each GUESS), - at top" \
+  '[ "$RC" -eq 0 ] && [ "$(printf "%s\n" "$Y_OUT" | grep -E "^(quick|builder|deep) " | grep -c " gemini-[^ ]*·[a-z]* (guess [0-9-]*) GUESS$")" -eq 3 ] && printf "%s\n" "$Y_OUT" | grep "^top " | grep -q " -$"'
 
 echo ""
 echo "checks passed: $PASS_COUNT   failed: $FAIL_COUNT   skipped: $SKIP_COUNT"

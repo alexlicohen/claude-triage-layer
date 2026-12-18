@@ -4,6 +4,81 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Wave 31 — `ext-run.sh build --vendor agy`: agy as an external build worker (branch wave31-agy-build; 2026-12-17)
+
+Trigger: the Wave 30 deferred item (2), first half: agy builds through `ext-run.sh` and
+`triage-external`; the workflows still plan only `claude|codex`. Uncommitted at the time of writing.
+- **ext-run.sh**: the Wave 30 up-front refusal of `build --vendor agy` is gone; agy build runs
+  codex's build path unchanged (worktree + carry-in + stage-base commit, hidden `.git`,
+  `.agy-inputs/` via the existing `.<vendor>-inputs` name, pure-delta capture, `apply_back` or
+  `--patch-out`, `--check`, exit 6, the `NO changes` and accounting lines) with agy's adapter
+  (`agy_invoke`, `agy_gate`, the isolated HOME, its profile). Nothing forked. The agy profile in
+  build mode is the read-only agy profile with the worktree as its workspace plus the repo rule
+  every build profile already carried: writes only the worktree and `<stage>/cx`; the real repo,
+  its git dir and main worktree unreadable and unwritable. New: `--level top --vendor agy` is exit 2
+  ("agy serves no top level") in the `--level` block, before the prompt file, tiers or deny checks,
+  whatever the tiers file holds; the agy read gate exempts build mode, as codex's does. Every
+  Wave 30 guard (agy deny rules incl. the main worktree, `AGY_BOUNDARY_CLEARED`, gemini base slugs,
+  efforts, sign-in gate, `/usr/bin/open`, `--input-dir` refused, audit) applies unchanged in build
+  mode. codex behaviour unchanged (no codex code path touched; every codex test as before).
+- **config/tiers.json** `levels.quick|builder|deep.agy` = gemini-4-hydrogen low / gemini-4-neon
+  medium / gemini-4-carbon high, basis `guess 2026-12-16`; no `levels.top.agy`, no `tuning` entry.
+  `triage-tiers.sh` prints an `agy` column in the level table (GUESS-flagged).
+- **agents/triage-external.md**: `VENDOR=<codex|agy>` header (agy: no `top`, `EFFORT` up to
+  `xhigh`); Google boundary (never PHI/clinical, clip-creator, COI-sensitive, Levaira; must be
+  cleared for Google specifically); `danger` work stays codex-only; `AGY_BOUNDARY_CLEARED=1 …
+  --vendor agy`, never both attestations. Frontmatter model/effort unchanged (`make tiers` clean).
+- **scripts/parity-report.sh** `rates`: only `PLANNERS` vendors (`claude`, `codex` = triage-exec.js
+  `VENDORS`) count as planners, gaps or "not reachable" configs. Without it the new agy levels
+  entries changed the sampling controller: builder and deep gained `agy gemini-4-neon@medium n=0 <
+  8` / `agy gemini-4-carbon@high n=0 < 8` gaps that no inline bake-off can ever close (both levels
+  stuck at `explore`, i.e. codex/claude challengers at sampleRate 0.5 instead of `maintain` 0.05
+  once settled), and a `levels.top.agy` entry would have made top a planner level. With it, `rates`
+  (plain and `--json`) on the shipped tiers is byte-identical to HEAD's on the same ledger
+  (checked on an empty ledger). Stale "agy has no levels entry" comment fixed.
+- **Lint**: 6c (danger floor vs tiers levels) now covers only the vendors `DANGER_FAMILIES` lists
+  (it failed on `levels.deep.agy`, which has no floor family); new 6c2: `DANGER_FAMILIES` must not
+  list agy; new 6d2 (`planner-vendors`): parity-report.sh `PLANNERS` equals triage-exec.js
+  `VENDORS`, the owner, so wiring agy into the workflows cannot leave the sampling controller behind.
+  `workflows/*.js` untouched.
+- Tests: ext-run 342 → 393 (AG1/AG1b rewritten: they pinned the build refusal, now they pin the
+  top-level refusal; new AG1c, AG1d, AGB1–AGB1h, AGB2, AGB3, AGB4, AGB5–AGB5c, AGB6, AGB7 ×2,
+  AGB7b, AGB7c, AGB7d ×3, AGB8, AGB8b, AGB9–AGB9f, AGB10 ×3, AGB10b, AGB10c, AGB11, AGB12–AGB12d
+  (macOS real sandbox; skipped on Linux like AG13*), AGB13–AGB13d (the wrapper seam:
+  `agents/triage-external.md` step 6's own command block rendered for `VENDOR=agy` from the
+  substitution pairs that step names, run against the stub — RC and CHANGED for an edit, no change
+  and status ERROR — and the step-9 reply read by triage-exec.js's own `classifyBuild()`), Y11,
+  Y11b; Y6 header now `LEVEL claude codex agy`, Y10 now pins `levels.quick|builder|deep.agy` (dated
+  guesses, no top) instead of "no level"; Y8 label only); parity-report 238 → 240 (RA10: agy levels
+  entries at builder/deep leave every level's state, rate and reason as on the agy-free tiers;
+  RA10b: a `levels.top.agy` entry leaves top unsampleable); lint 96 → 98 OK lines (6c2, 6d2); other
+  suites unchanged (roundtrip 258, usage 34, patch-check 94, stage-worktree 128, review-stage 83,
+  workflow-scenarios 472, compare-scenarios 395, parity-suite 119, parity-scenarios 136,
+  triage-context 19). The agy stub gained build modes (buildedit, buildquiet, buildnoop, builderr,
+  buildauth, buildconflict, buildprobe), logging through fd 9 only.
+- Mutations (catalog 423 → 430): 412 (the build refusal) retired with it; 435 re-anchored to the
+  read gate's new condition line; new 448 `--level top` not refused for agy (killed by AG1, AG1b,
+  AG1c), 449 the agy read gate applies in build mode (AGB6), 450 `DANGER_FAMILIES` lists agy, as a
+  single line so 6c still parses (lint 6c2), 451 `triage-tiers.sh` agy column always `-` (Y11,
+  Y11b), 452 `rates` counts non-planner vendors in its gap set (RA10, RA10b), 453 `rates` lets a
+  non-planner vendor plan (RA10b: top turns `explore`), 454 `PLANNERS` drifts from `VENDORS` as a
+  single-line def (lint 6d2), 455 triage-external.md's `VENDOR=agy` instruction drops the
+  `--vendor` swap (AGB13: the render keeps `--vendor codex`; AGB13a: codex refuses, exit 3).
+  Dry-checked in memory, never written to disk: all 75 mutations anchored in the edited scripts
+  (plus 450) apply, keep `bash -n` and satisfy their verify; the evaluator's 4 flags (62, 128, 294,
+  411) are identical on HEAD; every parity-report.sh mutation (39 + 452–454) still anchors and
+  verifies, 452/453 were run through a pipe (`bash -s`) against RA10/RA10b's inputs and 454
+  through 6d2's node check (all fail as they must). Kill reasoned, not run locally — strict run in CI.
+- Deferred: (1) no live agy build run yet (stub only): the real write/edit tool names and their
+  path parameter are unverified (the audit records `Path`; another parameter name logs
+  `command: null`), and whether agy leaves state files in the workspace (they would land in the
+  patch) is unknown; (2) triage-exec / triage-compare / triage-parity wiring (`vendor: 'agy'`)
+  pending — the workflows still refuse agy (wiring = triage-exec `VENDORS` + parity-report
+  `PLANNERS`, lint 6d2 keeps them together); (3) agy in bake-off pools (`tuning`) — still deferred;
+  (4) agy web search still cannot be switched off (Wave 30 limit, build mode included); (5) the
+  wrapper's LLM steps (header parsing, the Google boundary refusal, step 7's mapping) have no
+  automated test: AGB13 covers only its shell command and the reply format.
+
 ## Wave 30 — agy re-added as a read-only ext-run vendor (branch wave30-agy-readonly; 2026-12-16)
 
 Trigger: a second cross-vendor family for the read-only modes. agy was retired in Wave 13R
