@@ -2394,8 +2394,9 @@ else
 fi
 
 # AGB13: the wrapper seam. agents/triage-external.md step 6's own command block, rendered
-# for VENDOR=agy by applying exactly the "`X` in place of `Y`" pairs its step 6 names (no
-# hand-written copy), run against the stub: its RC and CHANGED section are what step 8
+# for VENDOR=agy by filling `<VENDOR>` and, from the "`X` for `VENDOR=v`" map its step 6 names,
+# `<ATTEST>` (no hand-written copy; the block names no vendor of its own, so a wrapper cannot
+# copy the codex attestation into an agy run — the 2026-12-18 live triage-exec refusal), run against the stub: its RC and CHANGED section are what step 8
 # keys on, and the step-9 reply built from them must be work for triage-exec.js's own
 # classifyBuild() (evaluated from the workflow source, not copied) — so the stdout/stderr
 # contract callers parse needs no change for agy.
@@ -2405,15 +2406,10 @@ lit_sub() { # OLD NEW: every literal occurrence on stdin (awk index/substr: no r
     { out = ""; s = $0; while ((i = index(s, o)) > 0) { out = out substr(s, 1, i - 1) n; s = substr(s, i + length(o)) } print out s }'
 }
 render_step6() { # VENDOR REPO LEVEL PROMPT_FILE -> step 6's command block, filled in, on stdout
-  local s x y pair
+  local s attest
   s=$(awk '/^   ```sh$/ { f = 1; next } /^   ```$/ { f = 0 } f { sub(/^   /, ""); print }' "$WRAP_MD")
-  if [ "$1" = agy ]; then
-    while IFS= read -r pair; do
-      x=${pair%%'` in place of `'*}; x=${x#'`'}
-      y=${pair#*'` in place of `'}; y=${y%'`'}
-      s=$(printf '%s\n' "$s" | lit_sub "$y" "$x")
-    done < <(grep -o '`[^`]*` in place of `[^`]*`' "$WRAP_MD")
-  fi
+  attest=$(grep -o '`[A-Z_]*` for `VENDOR='"$1"'`' "$WRAP_MD" | head -1); attest=${attest#'`'}; attest=${attest%%'`'*}
+  s=$(printf '%s\n' "$s" | lit_sub '<ATTEST>' "${attest:-NO_ATTEST_IN_DOC}" | lit_sub '<VENDOR>' "$1")
   # shellcheck disable=SC2088  # the doc's literal text `~/.claude/scripts/ext-run.sh`, matched, never expanded
   printf '%s\n' "$s" | lit_sub '~/.claude/scripts/ext-run.sh' "$EXT_RUN" | lit_sub ' [--effort <EFFORT>] [--model <MODEL>]' '' |
     lit_sub "[--patch-out <PATCH_OUT> [--check '<CHECK>']] " '' | lit_sub '<LEVEL>' "$3" | lit_sub '<repo>' "$2" | lit_sub '<prompt-file>' "$4"
@@ -2434,7 +2430,7 @@ run_step6() { # MODE REPO: run the rendered agy command (stub mode MODE) on REPO
 }
 # shellcheck disable=SC2034  # read inside chk's eval'd condition strings
 W_RENDER=$(render_step6 agy /r builder /p)
-chk "AGB13 the step-6 command renders for VENDOR=agy from the doc's own substitution pairs: AGY_BOUNDARY_CLEARED=1 and --vendor agy, no codex attestation or vendor, no placeholder left" \
+chk "AGB13 the step-6 command renders for VENDOR=agy from the doc's own vendor/attestation map: AGY_BOUNDARY_CLEARED=1 and --vendor agy, no codex attestation or vendor, no placeholder left" \
   'printf "%s\n" "$W_RENDER" | grep -q "^AGY_BOUNDARY_CLEARED=1 " && printf "%s\n" "$W_RENDER" | grep -q -- "--vendor agy --level builder" && ! printf "%s\n" "$W_RENDER" | grep -q "CODEX_BOUNDARY_CLEARED\|--vendor codex\|<[A-Za-z][A-Za-z-]*>\|\[--"'
 WREPO="$AGW/wrepo"
 new_repo "$WREPO"
