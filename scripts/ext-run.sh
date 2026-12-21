@@ -17,10 +17,19 @@
 #
 # deny-query runs ONLY the deny check of one vendor (default codex: deny_check,
 # and with --beneath also deny_beneath_check; --vendor agy applies agy's rules,
-# which include codex's) on each PATH and exits 0 (allowed)
-# or 3 (REFUSED, reason on stderr); nothing is staged or run. It is how
-# scripts/review-stage.sh carries a codex deny over to a snapshot without keeping
-# a copy of these rules.
+# which include codex's, AND agy's allow rule: agy_allow_check) on each PATH and
+# exits 0 (allowed) or 3 (REFUSED, reason on stderr); nothing is staged or run. It
+# is how scripts/review-stage.sh carries a codex deny over to a snapshot without
+# keeping a copy of these rules.
+#
+# agy is DEFAULT-DENY (owner ruling 2026-12-18); codex is default-allow with its
+# deny-list. An agy run is refused (exit 3) unless the repo it concerns carries an
+# allow marker: a file named .agy-allow at the git top level of the path (for a
+# path outside any git repo: in that directory itself; never an ancestor's).
+# Checked on build's --workdir, every --source, every --allow-read and in
+# deny-query --vendor agy. Deny always beats allow: clip-creator, the vendor's
+# deny markers (above and beneath) and the deny-name lists still refuse a repo
+# that carries .agy-allow. codex ignores .agy-allow.
 #
 # Modes (mode picks the tiers entry + CLI flags + write policy):
 #   review    cross-vendor review of a diff / prompt / rubric        read-only
@@ -60,13 +69,22 @@
 #                        it is a usage error (exit 2) before anything is staged:
 #                        review-stage.sh snapshots carry only codex's deny marker.
 #   --input-dir-max-mb N the --input-dir size cap in MB (default 200), per dir.
+#   --source PATH        the repo or directory the staged material was taken from
+#                        (repeatable). Only CHECKED, never staged or made readable:
+#                        the deny check (up the tree and its repo's main worktree),
+#                        no deny-listed repo or vendor deny marker beneath it, and
+#                        for agy the .agy-allow rule. REQUIRED (exit 2 without one)
+#                        for --vendor agy in every read-only mode: a scratch --input
+#                        file says nothing about where its content came from.
+#                        Optional for codex (checked when given); any mode.
 #   --allow-read PATH    let the CLI READ one more file or directory (repeatable).
 #                        Its sandbox otherwise reads nothing under $HOME except
-#                        its workspace and ~/.codex (agy: ~/Library/Keychains).
+#                        its workspace and ~/.codex (agy: its login keychain files).
 #                        Refused (exit 3) when the deny check refuses PATH, when
-#                        PATH is $HOME or an ancestor of it, or when a deny-listed
+#                        PATH is $HOME or an ancestor of it, when a deny-listed
 #                        repo or a deny marker of the vendor (codex: .codex-deny;
-#                        agy: .agy-deny or .codex-deny) lies anywhere beneath it.
+#                        agy: .agy-deny or .codex-deny) lies anywhere beneath it,
+#                        or (agy) when PATH's repo carries no .agy-allow.
 #   --schema FILE|JSON   read mode only: enforce typed output (implies JSON out).
 #                        codex: --output-schema (OpenAI-strict copy); agy:
 #                        --json-schema (the caller's schema as given).
@@ -126,13 +144,21 @@
 #                         the build worktree — that is always removed.
 #   EXT_RUN_AUDIT_LOG     the command audit log of this run (default
 #                         ~/.claude/logs/ext-run/<vendor>-commands.jsonl).
+#   EXT_RUN_ENV_PASS      space-separated variable NAMES passed through to the CLI
+#                         on top of cli_env's allowlist (the CLI otherwise starts
+#                         from an EMPTY environment: env -i). A name that may never
+#                         reach a CLI (SSH_AUTH_SOCK, CLAUDE_CODE_*, ANTHROPIC_*,
+#                         GEMINI_*, GOOGLE_*, OPENAI_*, *_TOKEN, *_KEY, *_SECRET), one
+#                         this script sets itself (HOME, TMPDIR, CODEX_HOME) or a
+#                         non-name is a usage error (exit 2).
 #
 # Exit codes (the contract every caller keys off):
 #   0  OK          stdout is the model's answer (or the raw output with --raw)
 #   2  USAGE       bad mode/flags/missing file/bad tiers file — nothing ran
-#   3  REFUSED     deny-list hit, boundary not attested, the vendor not listed in
-#                  tiers.json for this level/mode, a refused --allow-read, or
-#                  --patch-out on a dirty tree — nothing ran
+#   3  REFUSED     deny-list hit, agy on a repo without .agy-allow, boundary not
+#                  attested, the vendor not listed in tiers.json for this
+#                  level/mode, a refused --allow-read, or --patch-out on a dirty
+#                  tree — nothing ran
 #   4  UNAVAILABLE CLI missing, OS sandbox missing or not enforcing, audit log not
 #                  writable, auth failed (agy: not signed in), timed out, a failure
 #                  event / a non-SUCCESS result, the response was empty, a
@@ -192,9 +218,12 @@
 #   BypassSandbox to write into a real repo; agy's own --sandbox is therefore NEVER
 #   passed — the profile is the boundary, exactly as for codex, and it denies every
 #   write but the workspace and the scratch dir whatever agy decides. agy's
-#   credentials are a login-keychain item, so the agy profile reads
-#   ~/Library/Keychains (nothing else under $HOME but the workspace and scratch)
-#   and never ~/.codex or the real ~/.gemini (past conversations, user hooks,
+#   credentials are a login-keychain item, so the agy profile reads the LOGIN
+#   keychain files in ~/Library/Keychains (login.keychain[-db] with its -shm/-wal/
+#   -journal sidecars and the .fl* lock files; Wave 32: no other keychain, no
+#   listing of the dir) and denies exec of /usr/bin/security (whose dump-keychain
+#   would list every item name) — nothing else under $HOME but the workspace and
+#   scratch, and never ~/.codex or the real ~/.gemini (past conversations, user hooks,
 #   loose settings): agy runs with HOME = a fresh dir in its scratch holding only
 #   Library/Keychains -> the real one (plus an EMPTY .gemini/antigravity-unified-
 #   session when the real one exists: agy's "unified login" picks its keychain
@@ -221,6 +250,16 @@
 #   script's private meta dir — which the sandbox does not let the CLI write, so it
 #   cannot swap in a gitdir of its own for this script's later git calls — and
 #   the profile denies the real repo and its git dir outright.
+#
+# WHY the CLI starts from an EMPTY environment (Wave 32):
+#   the caller's environment carries an SSH agent socket, Claude Code session
+#   variables and API keys of other vendors; none of it is the CLI's business, and
+#   any of it could leave the machine in a tool call. Each CLI is started with
+#   `env -i` plus the names cli_env lists (the single owner): a fixed allowlist
+#   (CLI_ENV_BASE: PATH, USER, LOGNAME, SHELL, LANG, LC_ALL, LC_CTYPE, TERM, TZ),
+#   HOME and TMPDIR as this script sets them per vendor (codex: the caller's HOME,
+#   no CODEX_HOME; agy: its isolated HOME), and the caller's EXT_RUN_ENV_PASS names
+#   (validated: never a secret-shaped or session name).
 set -uo pipefail
 
 # Inherited git redirection (a git hook, a caller running under GIT_DIR=...)
@@ -574,6 +613,46 @@ deny_check() { # $1 = path. exits E_REFUSED on a hit.
   if [ -n "$main" ] && [ "$main" != "$p" ]; then deny_check_path "$main" " (the main worktree of the repository $p belongs to)"; fi
 }
 
+# agy is DEFAULT-DENY (owner ruling 2026-12-18). agy_allow_dir / agy_allow_check
+# are the SINGLE OWNER of "is this repo cleared for Google": the allow marker is a
+# file named .agy-allow at the git top level of PATH (a linked worktree's own top
+# level: the marker is tracked, so a checkout carries it), or — for a path outside
+# any git repo — in the directory itself (a file's own directory). No ancestor walk:
+# a marker above the top level does not count. The allow rule never overrides a
+# deny: every caller runs the deny checks first, and they exit on a hit.
+agy_allow_dir() { # $1 = path -> the one directory whose .agy-allow counts for it
+  local d top=""
+  d=$(resolve_path "$1")
+  [ -d "$d" ] || d=$(dirname "$d")
+  if command -v git >/dev/null 2>&1; then
+    top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || top=""
+  fi
+  if [ -n "$top" ]; then resolve_path "$top"; else printf '%s\n' "$d"; fi
+}
+agy_allow_check() { # $1 = path, $2 = what it is (the flag) for the message. exits E_REFUSED.
+  local top
+  [ "$VENDOR" = agy ] || return 0   # codex is default-allow: it ignores .agy-allow
+  top=$(agy_allow_dir "$1")
+  [ -f "$top/.agy-allow" ] && return 0
+  die "REFUSED: $2 $(resolve_path "$1") is not cleared for agy: Google (agy) is default-deny (owner ruling 2026-12-18), and $top carries no .agy-allow. To allow it, the owner adds $top/.agy-allow (one comment line saying who cleared it for Google, and when); a marker above the repo's top level does not count, and a deny marker or deny-listed name still wins." "$E_REFUSED"
+}
+
+# source_check PATH — a --source names where staged material came from. Nothing
+# under it is staged or made readable; it is only judged: the deny check (up the
+# tree, and its repo's main worktree), nothing deny-listed or marked beneath it,
+# then agy's allow rule. Exits on a hit; prints the resolved path.
+source_check() { # $1 = path as given
+  local real
+  real=$(resolve_path "$1")
+  [ -e "$real" ] || die "USAGE: --source path not found: $1" "$E_USAGE"
+  case "$real" in *"
+"*) die "USAGE: --source path contains a newline: $1" "$E_USAGE" ;; esac
+  deny_check "$real" >&2   # --source: up the tree, and its repo's main worktree
+  deny_beneath_check "$real" --source
+  agy_allow_check "$real" --source
+  printf '%s\n' "$real"
+}
+
 # allow_read_check PATH — an --allow-read path widens what the sandbox lets codex
 # READ, so on top of the deny check it must not re-open $HOME wholesale (PATH is
 # $HOME, or an ancestor of it) nor contain a deny-listed repo or a deny marker of
@@ -593,6 +672,7 @@ allow_read_check() { # $1 = path as given
     "$real"/*) die "REFUSED: --allow-read $real is an ancestor of \$HOME ($HOME_P) — it would re-open every repo in it." "$E_REFUSED" ;;
   esac
   deny_beneath_check "$real" --allow-read
+  agy_allow_check "$real" --allow-read
   printf '%s\n' "$real"
 }
 
@@ -649,6 +729,37 @@ resolve_bin() {
 }
 
 # ---------------------------------------------------------------------------
+# The CLI's environment (see the header: the CLI starts from env -i). cli_env is
+# the SINGLE OWNER of what reaches codex or agy; env_never_pass of what never may.
+# ---------------------------------------------------------------------------
+CLI_ENV_BASE="PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ"
+ENV_BIN=/usr/bin/env
+env_never_pass() { # $1 = a variable NAME. rc 0 = it may never reach an external CLI.
+  case "$1" in
+    SSH_AUTH_SOCK|CLAUDE_CODE_*|ANTHROPIC_*|GEMINI_*|GOOGLE_*|OPENAI_*|*_TOKEN|*_KEY|*_SECRET) return 0 ;;
+  esac
+  return 1
+}
+# cli_env — CLI_ENV = the NAME=VALUE words `env -i` starts the CLI with: every
+# CLI_ENV_BASE and EXT_RUN_ENV_PASS name the caller has set, then HOME and TMPDIR as
+# this script sets them for the vendor (agy: its isolated HOME). Nothing else: no
+# CODEX_HOME (the profile allows exactly ~/.codex), no SSH agent, no session vars.
+CLI_ENV=()
+cli_env() {
+  local n
+  CLI_ENV=()
+  for n in $CLI_ENV_BASE $ENV_PASS; do
+    [ -n "${!n+x}" ] || continue
+    CLI_ENV+=("$n=${!n}")
+  done
+  case "$VENDOR" in
+    agy) CLI_ENV+=("HOME=$AGY_HOME") ;;   # only Library/Keychains (+ the unified-login marker)
+    *)   CLI_ENV+=("HOME=$HOME") ;;
+  esac
+  CLI_ENV+=("TMPDIR=$CX/tmp")
+}
+
+# ---------------------------------------------------------------------------
 # Args
 # ---------------------------------------------------------------------------
 [ $# -ge 1 ] || die "USAGE: ext-run.sh <review|read|verify|critique|fuzz|build> --prompt-file FILE [--vendor codex|agy] [options]" "$E_USAGE"
@@ -669,6 +780,7 @@ if [ "$1" = deny-query ]; then
     case "$dq" in /*) ;; *) die "USAGE: deny-query needs absolute paths (got '$dq')" "$E_USAGE" ;; esac
     deny_check "$dq"
     [ "$DQ_BENEATH" -eq 0 ] || deny_beneath_check "$(resolve_path "$dq")" deny-query
+    agy_allow_check "$dq" deny-query
   done
   exit 0
 fi
@@ -691,13 +803,14 @@ INPUTS=()
 INPUT_DIRS=()
 INPUT_DIR_MAX_MB=200
 ALLOW_READS=()
+SOURCES=()
 
 # Every value-taking option REQUIRES its value: a trailing `--vendor` would make
 # `shift 2` fail without shifting, and the loop would spin forever.
 while [ $# -gt 0 ]; do
   case "$1" in
     --raw) RAW=1; shift; continue ;;
-    --vendor|--level|--prompt-file|--input|--input-dir|--input-dir-max-mb|--allow-read|--schema|--workdir|--output|--patch-out|--check|--model|--effort|--timeout)
+    --vendor|--level|--prompt-file|--input|--input-dir|--input-dir-max-mb|--source|--allow-read|--schema|--workdir|--output|--patch-out|--check|--model|--effort|--timeout)
       [ $# -ge 2 ] || die "USAGE: $1 needs a value" "$E_USAGE" ;;
     *) die "USAGE: unknown argument '$1'" "$E_USAGE" ;;
   esac
@@ -708,6 +821,7 @@ while [ $# -gt 0 ]; do
     --input)       INPUTS+=("$2") ;;
     --input-dir)   INPUT_DIRS+=("$2") ;;
     --input-dir-max-mb) INPUT_DIR_MAX_MB="$2" ;;
+    --source)      SOURCES+=("$2") ;;
     --allow-read)  ALLOW_READS+=("$2") ;;
     --schema)      SCHEMA="$2" ;;
     --workdir)     WORKDIR="$2" ;;
@@ -812,6 +926,30 @@ fi
 if [ -n "$PATCH_OUT" ] && [ -n "$OUTPUT" ]; then
   die "USAGE: --patch-out and --output are mutually exclusive (--patch-out never applies; --output does)" "$E_USAGE"
 fi
+# agy read-only runs must say where their material came from (Wave 32): the staged
+# --input is a scratch copy, so its own path proves nothing about its origin (a
+# diff of a denied repo, written to /tmp, passed the old checks). Build mode has
+# --workdir, which is that origin.
+if [ "$VENDOR" = agy ] && ! mode_writes "$MODE" && [ ${#SOURCES[@]} -eq 0 ]; then
+  die "USAGE: --vendor agy needs --source PATH in every read-only mode: name the repo (or directory) the staged material came from; it is deny-checked and must carry .agy-allow." "$E_USAGE"
+fi
+# EXT_RUN_ENV_PASS: names only, never a secret- or session-shaped one, never one
+# this script sets for the CLI itself (cli_env below is what passes them).
+ENV_PASS=""
+set -f
+for ev in ${EXT_RUN_ENV_PASS:-}; do
+  case "$ev" in
+    [!A-Za-z_]*|*[!A-Za-z0-9_]*) set +f; die "USAGE: EXT_RUN_ENV_PASS holds '$ev', which is not a variable name" "$E_USAGE" ;;
+  esac
+  if env_never_pass "$ev"; then
+    set +f; die "USAGE: EXT_RUN_ENV_PASS names $ev, which may never reach an external CLI (SSH_AUTH_SOCK, CLAUDE_CODE_*, ANTHROPIC_*, GEMINI_*, GOOGLE_*, OPENAI_*, *_TOKEN, *_KEY, *_SECRET)" "$E_USAGE"
+  fi
+  case "$ev" in
+    HOME|TMPDIR|CODEX_HOME) set +f; die "USAGE: EXT_RUN_ENV_PASS names $ev, which ext-run.sh sets for the CLI itself" "$E_USAGE" ;;
+  esac
+  ENV_PASS="$ENV_PASS $ev"
+done
+set +f
 if mode_writes "$MODE"; then
   [ -n "$WORKDIR" ] || die "USAGE: build mode requires --workdir" "$E_USAGE"
   WORKDIR=$(resolve_path "$WORKDIR")
@@ -861,6 +999,11 @@ for src in ${INPUTS+"${INPUTS[@]}"}; do
   deny_check "$real"
   INPUT_REALS+=("$real")
 done
+# --source: where the staged material came from. Checked only (source_check);
+# nothing of it is staged, read or named in the prompt.
+for src in ${SOURCES+"${SOURCES[@]}"}; do
+  source_check "$src" >/dev/null || exit $?
+done
 # --input-dir trees: checked now too (copied into the stage below). Each lands at
 # inputs/<basename>, so no two staged names may collide.
 INPUT_DIR_REALS=()
@@ -882,6 +1025,7 @@ if mode_writes "$MODE"; then
   [ -n "$BUILD_REPO" ] || die "USAGE: could not resolve the top level of the repo at $WORKDIR" "$E_USAGE"
   BUILD_REPO=$(resolve_path "$BUILD_REPO")
   deny_check "$BUILD_REPO"
+  agy_allow_check "$BUILD_REPO" --workdir
   git -C "$BUILD_REPO" rev-parse --verify HEAD >/dev/null 2>&1 || \
     die "UNAVAILABLE: $BUILD_REPO has no commits — build mode stages from HEAD." "$E_UNAVAIL"
   # A compare candidate must start from clean HEAD: carried uncommitted work
@@ -904,6 +1048,8 @@ SANDBOX_EXEC=$(resolve_bin sandbox-exec) || \
   die "UNAVAILABLE: sandbox-exec not found — $VENDOR runs only inside the OS sandbox this script generates (macOS sandbox-exec), never unconfined." "$E_UNAVAIL"
 [ -n "${HOME:-}" ] && [ "$HOME_P" != / ] || \
   die "UNAVAILABLE: HOME is unset or / — the sandbox profile is scoped to \$HOME." "$E_UNAVAIL"
+[ -x "$ENV_BIN" ] || \
+  die "UNAVAILABLE: $ENV_BIN not found — $VENDOR is started only from a clean environment (env -i)." "$E_UNAVAIL"
 # The command audit log must be writable before the CLI runs: an unaudited run is
 # exactly what it exists to prevent. One log per vendor, side by side.
 AUDIT_LOG="${EXT_RUN_AUDIT_LOG:-$HOME/.claude/logs/ext-run/$VENDOR-commands.jsonl}"
@@ -939,8 +1085,9 @@ CX="$STAGE_ABS/cx"
 # the real login keychains (its credentials are a keychain item), plus — on a
 # machine agy moved to "unified login" — an EMPTY .gemini/antigravity-unified-session.
 # agy creates the rest of its .gemini state there, so it never needs the real
-# ~/.gemini, which the profile keeps unreadable. AGY_KEYCHAINS is also the one
-# $HOME path the agy profile reads.
+# ~/.gemini, which the profile keeps unreadable. Of AGY_KEYCHAINS the agy profile
+# reads only the login keychain's files (agy_keychain_rule, Wave 32): the link stays
+# a link to the whole dir, but every other keychain behind it is unreadable.
 # The unified-login marker (agy 1.5.32; found by the first live run): agy picks
 # the keychain account of its "gemini" item by this file's presence in its HOME
 # (present: antigravity-unified, absent: antigravity). Without it a migrated
@@ -1307,23 +1454,32 @@ xcrun_cache_rule() {
   case "$t" in /private/var/folders/*) printf ' (literal %s)' "$(sbpl_q "$t/xcrun_db")" ;; esac
 }
 PROFILE="$STAGE/meta/sandbox.sb"
-# The agy profile differs from codex's in exactly three places (codex's output is
+# The agy profile differs from codex's in exactly these places (codex's output is
 # unchanged byte for byte):
-#   - its one $HOME path is ~/Library/Keychains (AGY_KEYCHAINS: its credentials),
-#     READ-ONLY, in place of ~/.codex — so neither ~/.codex nor the real ~/.gemini
-#     is readable (ext-run itself checks for the unified-login marker, outside the
-#     sandbox), and nothing under $HOME is writable;
+#   - its $HOME reads are the LOGIN keychain's files in ~/Library/Keychains
+#     (AGY_KEYCHAINS: its credentials), READ-ONLY, in place of ~/.codex: the
+#     subpath of login.keychain-db, plus one rule (AGY_KC_RE, confined to that dir)
+#     for its -shm/-wal/-journal sidecars, the legacy login.keychain and the .fl*
+#     lock files. No other keychain file and no listing of the dir (metadata only).
+#     So neither ~/.codex nor the real ~/.gemini is readable (ext-run itself checks
+#     for the unified-login marker, outside the sandbox), and nothing under $HOME
+#     is writable;
 #   - its write allow names only the workspace and its scratch dir (agy's HOME and
 #     TMPDIR live there);
-#   - (deny process-exec (literal "/usr/bin/open")): no browser opens for a sign-in.
+#   - (deny process-exec (literal "/usr/bin/open")): no browser opens for a sign-in;
+#   - (deny process-exec (literal "/usr/bin/security")): `security dump-keychain`
+#     would list the name of every keychain item (Wave 32).
 # In build mode both vendors' profiles also carry the same repo rule (the real
 # repo, its git dir and its main worktree: no read, no write), and the workspace
 # is the disposable worktree — for agy, then, the worktree and the scratch dir are
 # the only writable paths anywhere.
+AGY_KC_RE='/(login\.keychain(-db)?-(shm|wal|journal)|login\.keychain|\.fl[0-9A-Fa-f]+)$'
 write_profile() {
-  local vendor_home repo_rule p common main anc xcrun
+  local vendor_home vendor_read repo_rule p common main anc xcrun
   vendor_home="$HOME_P/.codex"
   [ "$VENDOR" = agy ] && vendor_home="$AGY_KEYCHAINS"
+  vendor_read="$vendor_home"
+  [ "$VENDOR" = agy ] && vendor_read="$vendor_home/login.keychain-db"
   repo_rule=""
   if mode_writes "$MODE"; then
     repo_rule="(subpath $(sbpl_q "$BUILD_REPO"))"
@@ -1334,7 +1490,7 @@ write_profile() {
   fi
   # Never empty ($HOME_P is not /), and an empty filter list would allow the
   # metadata of every path: refuse to write such a profile.
-  anc=$(sbpl_ancestors "$vendor_home" "$RUNDIR_ABS" "$CX" ${ALLOW_READ_ABS+"${ALLOW_READ_ABS[@]}"})
+  anc=$(sbpl_ancestors "$vendor_read" "$RUNDIR_ABS" "$CX" ${ALLOW_READ_ABS+"${ALLOW_READ_ABS[@]}"})
   [ -n "$anc" ] || die "UNAVAILABLE: no ancestor paths for the sandbox's metadata rule — cannot confine $VENDOR." "$E_UNAVAIL"
   xcrun=$(xcrun_cache_rule)
   {
@@ -1343,9 +1499,12 @@ write_profile() {
     printf '(deny file-read* (subpath %s) (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/tmp") (subpath "/var/folders"))\n' "$(sbpl_q "$HOME_P")"
     [ -n "$repo_rule" ] && printf '(deny file-read* file-write* %s)\n' "$repo_rule"
     printf '(allow file-read* (literal %s) (subpath %s) (subpath %s) (subpath %s)' \
-      "$(sbpl_q "$HOME_P")" "$(sbpl_q "$vendor_home")" "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")"
+      "$(sbpl_q "$HOME_P")" "$(sbpl_q "$vendor_read")" "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")"
     for p in ${ALLOW_READ_ABS+"${ALLOW_READ_ABS[@]}"}; do printf ' (subpath %s)' "$(sbpl_q "$p")"; done
     printf ')\n'
+    if [ "$VENDOR" = agy ]; then
+      printf '(allow file-read* (require-all (subpath %s) (regex #"%s")))\n' "$(sbpl_q "$vendor_home")" "$AGY_KC_RE"
+    fi
     printf '(allow file-read-metadata%s)\n' "$anc"
     [ -n "$xcrun" ] && printf '(allow file-read*%s)\n' "$xcrun"
     printf '(deny file-write* (subpath "/"))\n'
@@ -1359,6 +1518,7 @@ write_profile() {
     printf '(allow file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))\n'
     if [ "$VENDOR" = agy ]; then
       printf '(deny process-exec (literal "/usr/bin/open"))\n'
+      printf '(deny process-exec (literal "/usr/bin/security"))\n'
     fi
   } > "$PROFILE"
 }
@@ -1468,16 +1628,26 @@ audit_prune() { # $1 = log. Keeps only lines stamped within the last 30 days.
   fi
   rm -f "$1.prune.$$"
 }
+# AGY_STEP_JQ — the ONE reading of an agy step_update's tool name and parameters
+# (Wave 32), spliced into the audit (agy_audit_lines) and the read gate (agy_gate):
+# a step whose tool_info or parameters is not an object reads as "no name" / "no
+# parameters", never as a jq error. (Before, a string tool_info made the audit's
+# slurping jq exit 5 — hidden by 2>/dev/null — so every later step went unaudited
+# while the line-by-line gate still passed.)
+AGY_STEP_JQ='
+def agy_tool: ((.tool_name // (.tool_info | objects | .name)) | strings) // null;
+def agy_params: ((.tool_info | objects | .parameters | objects) // {});
+'
 agy_audit_lines() { # $1 = ts. The LAST update per step_index, in order of first appearance.
   jq -R -c 'fromjson? | select(type == "object" and .event == "step_update" and (.step_update | type) == "object") | .step_update' "$EVENTS" 2>/dev/null |
-    jq -s -c --arg ts "$1" --arg run "$RUN_ID" --arg mode "$MODE" --arg model "$MODEL" --arg cwd "$RUNDIR_ABS" '
+    jq -s -c --arg ts "$1" --arg run "$RUN_ID" --arg mode "$MODE" --arg model "$MODEL" --arg cwd "$RUNDIR_ABS" "$AGY_STEP_JQ"'
       reduce .[] as $s ({order: [], last: {}};
         (if ($s.step_index | type) == "number" then "i:" + ($s.step_index | tostring) else "n:" + (.order | length | tostring) end) as $k
         | (if .last[$k] == null then .order += [$k] else . end) | .last[$k] = $s)
       | .order[] as $k | .last[$k]
-      | ((.tool_name // .tool_info.name) | if type == "string" then . else null end) as $tool
+      | agy_tool as $tool
       | select($tool != null)
-      | (.tool_info.parameters // {} | if type == "object" then . else {} end) as $p
+      | agy_params as $p
       | {ts: $ts, runId: $run, mode: $mode, model: $model, cwd: $cwd, tool: $tool,
          command: (($p.CommandLine // $p.Path) | if type == "string" then .[0:500] else null end)}' 2>/dev/null
 }
@@ -1541,7 +1711,8 @@ audit_commands() {
 #                                   WebSearchMode enum: disabled|cached|indexed|live.
 #   - <PROMPT                       brief on stdin, never on argv.
 #   TMPDIR=<scratch>/tmp            codex's temp files stay in its scratch dir.
-# CODEX_HOME is unset for the run: the profile allows exactly ~/.codex. codex has
+#   env -i + cli_env                the ONLY environment codex gets (Wave 32).
+# CODEX_HOME never reaches the run: the profile allows exactly ~/.codex. codex has
 # no print-timeout, so a bash-3.2-safe background watchdog (await_run) enforces
 # the mode's wall-clock limit.
 # ---------------------------------------------------------------------------
@@ -1574,10 +1745,12 @@ codex_invoke() {
   fi
   set -- "$@" -
   # Its own process group (set -m): the watchdog and reap_tree signal the WHOLE
-  # tree, so a grandchild (a tool the CLI spawned) cannot outlive the run.
+  # tree, so a grandchild (a tool the CLI spawned) cannot outlive the run. The
+  # environment is cli_env's and nothing else (env -i): no CODEX_HOME.
+  cli_env
   set -m
-  ( cd "$RUNDIR_ABS" && unset CODEX_HOME && export TMPDIR="$CX/tmp" &&
-    exec "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &
+  ( cd "$RUNDIR_ABS" &&
+    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &
   RUN_PID=$!
   RUN_STARTED=1
   set +m
@@ -1609,6 +1782,7 @@ codex_invoke() {
 #                                   when the real one exists: unified login);
 #                                   agy builds its .gemini state there.
 #   TMPDIR=<scratch>/tmp            agy's temp files stay in its scratch dir.
+#   env -i + cli_env                the ONLY environment agy gets (Wave 32).
 # Web search cannot be switched off yet (no working agy setting found, 2026-12-16):
 # every mode can search the web, not only verify — a documented known limit.
 # agy also tries to self-update into its install dir; deny-by-default writes stop
@@ -1620,9 +1794,10 @@ agy_invoke() {
   set -- -p "$(cat "$PROMPT")" --model "$MODEL" --effort "$EFFORT" --output-format stream-json
   set -- "$@" --dangerously-skip-permissions --print-timeout "${tsecs}s"
   [ -n "$SCHEMA_FILE" ] && set -- "$@" --json-schema "$SCHEMA_FILE"
+  cli_env   # HOME = the isolated one, TMPDIR = the scratch; nothing else of ours
   set -m
-  ( cd "$RUNDIR_ABS" && export HOME="$AGY_HOME" && export TMPDIR="$CX/tmp" &&
-    exec "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &
+  ( cd "$RUNDIR_ABS" &&
+    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &
   RUN_PID=$!
   RUN_STARTED=1
   set +m
@@ -1756,8 +1931,8 @@ agy_gate() {
   # without reading what it was handed. Build mode is exempt, as for codex: its
   # work is the worktree diff, not an answer about the input.
   if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then
-    agy_read=$(jq -rR 'fromjson? | select(type == "object" and .event == "step_update" and (.step_update | type) == "object") | .step_update
-      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1)
+    agy_read=$(jq -rR "$AGY_STEP_JQ"'fromjson? | select(type == "object" and .event == "step_update" and (.step_update | type) == "object") | .step_update
+      | select(.state == "DONE") | agy_tool | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1)
     if [ -z "$agy_read" ]; then
       gate_fail "UNAVAILABLE: agy answered without reading its staged input (no read_file or run_command tool step reached DONE; rc 0 and status SUCCESS are NOT sufficient) — final message: $(printf '%s' "$RESPONSE" | tr '\r\n' '  ' | head -c 300)" "$E_UNAVAIL"
     fi

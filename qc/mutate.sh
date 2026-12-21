@@ -241,7 +241,7 @@ fi
 # only (inPlay() and its plan-vendor arm); 470 lint 6d2 (BAKEOFF_VENDORS gains agy).
 # Wave 31c: the wrapper's step-6 block is vendor-neutral (<ATTEST>/<VENDOR>); 455 re-anchored to
 # its --vendor line, 471 the attestation map (AGB13).
-ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470 471"
+ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470 471 472 473 474 475 476 477 478 479 480 481 482 483 484 485 486 487 488 489 490 491 492 493"
 RUN_IDS="$ALL_IDS"
 if [ -n "$ONLY" ]; then
   RUN_IDS="$ONLY"
@@ -563,6 +563,28 @@ mut_file() {
     469) echo "workflows/triage-exec.js" ;;
     470) echo "workflows/triage-exec.js" ;;
     471) echo "agents/triage-external.md" ;;
+    472) echo "scripts/ext-run.sh" ;;
+    473) echo "scripts/ext-run.sh" ;;
+    474) echo "scripts/ext-run.sh" ;;
+    475) echo "scripts/ext-run.sh" ;;
+    476) echo "scripts/ext-run.sh" ;;
+    477) echo "scripts/ext-run.sh" ;;
+    478) echo "scripts/ext-run.sh" ;;
+    479) echo "scripts/ext-run.sh" ;;
+    480) echo "scripts/ext-run.sh" ;;
+    481) echo "scripts/ext-run.sh" ;;
+    482) echo "scripts/ext-run.sh" ;;
+    483) echo "scripts/ext-run.sh" ;;
+    484) echo "scripts/ext-run.sh" ;;
+    485) echo "scripts/ext-run.sh" ;;
+    486) echo "scripts/ext-run.sh" ;;
+    487) echo "scripts/ext-run.sh" ;;
+    488) echo "scripts/ext-run.sh" ;;
+    489) echo "scripts/ext-run.sh" ;;
+    490) echo "scripts/ext-run.sh" ;;
+    491) echo "scripts/ext-run.sh" ;;
+    492) echo "scripts/ext-run.sh" ;;
+    493) echo "agents/triage-cross-reviewer.md" ;;
     *) echo "" ;;
   esac
 }
@@ -1015,6 +1037,28 @@ mut_desc() {
     469) echo "triage-exec.js: inPlay() drops its plan-vendor arm (a plan-level agy or codex with only claude subtasks has no external field)" ;;
     470) echo "triage-exec.js: BAKEOFF_VENDORS gains agy (single line, so only lint 6d2 planner-vendors can catch it)" ;;
     471) echo "triage-external.md: the attestation map names CODEX_BOUNDARY_CLEARED for VENDOR=agy (ext-run would refuse every agy build)" ;;
+    472) echo "ext-run.sh: agy_allow_check always passes (agy default-allow again: any repo without .agy-allow reaches Google)" ;;
+    473) echo "ext-run.sh: the allow rule applies to codex too (codex no longer ignores .agy-allow: default-deny for codex)" ;;
+    474) echo "ext-run.sh: the .agy-allow marker is found by an ancestor walk (a marker above the repo top level clears it)" ;;
+    475) echo "ext-run.sh: agy_allow_dir ignores the git top level (only the path's own directory's .agy-allow counts)" ;;
+    476) echo "ext-run.sh: an .agy-allow marker short-circuits deny_check for agy (allow beats deny: an .agy-deny / .codex-deny / deny-listed repo with a marker reaches agy)" ;;
+    477) echo "ext-run.sh: an agy read-only run without --source is no longer a usage error (a scratch --input says nothing about its origin)" ;;
+    478) echo "ext-run.sh: --source is not deny-checked up the tree (a source inside an .agy-deny / .codex-deny repo passes)" ;;
+    479) echo "ext-run.sh: --source is not checked beneath (a deny marker below the source dir passes)" ;;
+    480) echo "ext-run.sh: --source skips the agy allow rule (a source repo without .agy-allow reaches agy)" ;;
+    481) echo "ext-run.sh: build --workdir skips the agy allow rule (an agy build of a repo without .agy-allow runs)" ;;
+    482) echo "ext-run.sh: --allow-read skips the agy allow rule (agy may read an uncleared dir)" ;;
+    483) echo "ext-run.sh: deny-query --vendor agy skips the allow rule (review-stage.sh and callers see an uncleared repo as allowed)" ;;
+    484) echo "ext-run.sh: the agy profile reads the whole ~/Library/Keychains dir again (every keychain file, not only the login one)" ;;
+    485) echo "ext-run.sh: the agy profile no longer denies exec of /usr/bin/security (dump-keychain lists every item name)" ;;
+    486) echo "ext-run.sh: codex inherits the caller's whole environment (env without -i: SSH_AUTH_SOCK, tokens, session vars reach it)" ;;
+    487) echo "ext-run.sh: agy inherits the caller's whole environment (env without -i)" ;;
+    488) echo "ext-run.sh: EXT_RUN_ENV_PASS accepts secret- and session-shaped names (FOO_TOKEN, SSH_AUTH_SOCK, CLAUDE_CODE_*)" ;;
+    489) echo "ext-run.sh: cli_env's base allowlist gains SSH_AUTH_SOCK (the SSH agent reaches both CLIs)" ;;
+    490) echo "ext-run.sh: EXT_RUN_ENV_PASS may name HOME, TMPDIR or CODEX_HOME (the variables ext-run sets for the CLI)" ;;
+    491) echo "ext-run.sh: AGY_STEP_JQ agy_tool indexes tool_info without the object guard (a string tool_info aborts the slurping audit jq: later steps unaudited)" ;;
+    492) echo "ext-run.sh: AGY_STEP_JQ agy_params indexes tool_info without the object guard (a named tool with a string tool_info aborts the audit)" ;;
+    493) echo "triage-cross-reviewer.md: the step-4 command block drops [--source <SOURCE> ...] (every agy review is ext-run's --source usage error)" ;;
     *) echo "" ;;
   esac
 }
@@ -1082,6 +1126,7 @@ mut_suite() {
     456|457|458|459|460|461|462|463|464|465|466|467|468|469) echo "scenarios" ;;
     470) echo "lint" ;;
     471) echo "extrun" ;;
+    472|473|474|475|476|477|478|479|480|481|482|483|484|485|486|487|488|489|490|491|492|493) echo "extrun" ;;
     296|297|298|299|300|301|302|304) echo "roundtrip" ;;
     306|307|308|309|310|311|312|313|314|315|316|317|318|319|320) echo "stagewt" ;;
     321|322|323|324|325|326|327|328) echo "scenarios" ;;
@@ -1641,9 +1686,9 @@ MUT55
       # the whole OS confinement) is gone, while codex's own sandbox stays
       # bypassed. The preflight still passes; only the real run is unconfined.
       cat > "$rep" <<'MUT56'
-    exec "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" & # MUTATED: codex run without sandbox-exec
+    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" & # MUTATED: codex run without sandbox-exec
 MUT56
-      mut_replace_block "$target" '    exec "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
+      mut_replace_block "$target" '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
       ;;
     57)
       # ext-run.sh: $HOME is re-allowed as a subpath instead of a literal, so the
@@ -4014,16 +4059,16 @@ MUT425
     426)
       # ext-run.sh: agy runs with the real HOME (its isolated HOME with only Library/Keychains is dropped)
       cat > "$rep" <<'MUT426'
-  ( cd "$RUNDIR_ABS" && export TMPDIR="$CX/tmp" && # MUTATED: agy runs with the real HOME
+    agy) CLI_ENV+=("HOME=$HOME") ;; # MUTATED: agy runs with the real HOME
 MUT426
-      mut_replace_block "$target" '  ( cd "$RUNDIR_ABS" && export HOME="$AGY_HOME" && export TMPDIR="$CX/tmp" &&' 1 "$rep"
+      mut_replace_block "$target" '    agy) CLI_ENV+=("HOME=$AGY_HOME") ;;   # only Library/Keychains (+ the unified-login marker)' 1 "$rep"
       ;;
     427)
       # ext-run.sh: agy runs WITHOUT sandbox-exec (--dangerously-skip-permissions with no OS confinement)
       cat > "$rep" <<'MUT427'
-    exec "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" & # MUTATED: agy run without sandbox-exec
+    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" & # MUTATED: agy run without sandbox-exec
 MUT427
-      mut_replace_block "$target" '    exec "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
+      mut_replace_block "$target" '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
       ;;
     428)
       # ext-run.sh: the agy sign-in gate is dropped (a not-signed-in run reads as a generic exit 1)
@@ -4063,16 +4108,16 @@ MUT432
     433)
       # ext-run.sh: the agy read gate counts a tool step that never reached DONE
       cat > "$rep" <<'MUT433'
-      | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1) # MUTATED: an ACTIVE step counts as a read
+      | agy_tool | select(. == "read_file" or . == "run_command")' "$EVENTS" 2>/dev/null | head -1) # MUTATED: an ACTIVE step counts as a read
 MUT433
-      mut_replace_block "$target" '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
+      mut_replace_block "$target" '      | select(.state == "DONE") | agy_tool | select(. == "read_file" or . == "run_command")'"'"' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
       ;;
     434)
       # ext-run.sh: the agy read gate counts ANY DONE tool step as a read (list_dir, a web search)
       cat > "$rep" <<'MUT434'
-      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | strings' "$EVENTS" 2>/dev/null | head -1) # MUTATED: any DONE tool is a read
+      | select(.state == "DONE") | agy_tool | strings' "$EVENTS" 2>/dev/null | head -1) # MUTATED: any DONE tool is a read
 MUT434
-      mut_replace_block "$target" '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
+      mut_replace_block "$target" '      | select(.state == "DONE") | agy_tool | select(. == "read_file" or . == "run_command")'"'"' "$EVENTS" 2>/dev/null | head -1)' 1 "$rep"
       ;;
     435)
       # ext-run.sh: the agy read gate never fails (an agy run with staged input that read nothing passes)
@@ -4339,6 +4384,161 @@ const BAKEOFF_VENDORS = ['claude', 'codex', 'agy']
 MUT470
       mut_replace_block "$target" 'const BAKEOFF_VENDORS = ['"'"'claude'"'"', '"'"'codex'"'"']' 1 "$rep"
       ;;
+    472)
+      # ext-run.sh: agy_allow_check always passes (agy default-allow again: any repo without .agy-allow reaches Google)
+      cat > "$rep" <<'MUT472'
+  return 0 # MUTATED: agy default-allow
+MUT472
+      mut_replace_block "$target" '  [ -f "$top/.agy-allow" ] && return 0' 1 "$rep"
+      ;;
+    473)
+      # ext-run.sh: the allow rule applies to codex too (codex no longer ignores .agy-allow: default-deny for codex)
+      cat > "$rep" <<'MUT473'
+  : # MUTATED: codex honours .agy-allow
+MUT473
+      mut_replace_block "$target" '  [ "$VENDOR" = agy ] || return 0   # codex is default-allow: it ignores .agy-allow' 1 "$rep"
+      ;;
+    474)
+      # ext-run.sh: the .agy-allow marker is found by an ancestor walk (a marker above the repo top level clears it)
+      cat > "$rep" <<'MUT474'
+  d="$top"; while :; do [ -f "$d/.agy-allow" ] && return 0; [ "$d" = / ] && break; d=$(dirname "$d"); done # MUTATED: allow marker by ancestor walk
+MUT474
+      mut_replace_block "$target" '  [ -f "$top/.agy-allow" ] && return 0' 1 "$rep"
+      ;;
+    475)
+      # ext-run.sh: agy_allow_dir ignores the git top level (only the path's own directory's .agy-allow counts)
+      cat > "$rep" <<'MUT475'
+  printf '%s\n' "$d" # MUTATED: allow dir is the path's own dir, never the repo top level
+MUT475
+      mut_replace_block "$target" '  if [ -n "$top" ]; then resolve_path "$top"; else printf '"'"'%s\n'"'"' "$d"; fi' 1 "$rep"
+      ;;
+    476)
+      # ext-run.sh: an .agy-allow marker short-circuits deny_check for agy (allow beats deny: an .agy-deny / .codex-deny / deny-listed repo with a marker reaches agy)
+      cat > "$rep" <<'MUT476'
+  [ "$VENDOR" = agy ] && [ -f "$(agy_allow_dir "$p")/.agy-allow" ] && return 0 # MUTATED: allow beats deny
+  deny_check_path "$p"
+MUT476
+      mut_replace_block "$target" '  deny_check_path "$p"' 1 "$rep"
+      ;;
+    477)
+      # ext-run.sh: an agy read-only run without --source is no longer a usage error (a scratch --input says nothing about its origin)
+      cat > "$rep" <<'MUT477'
+if false; then # MUTATED: agy runs without --source
+MUT477
+      mut_replace_block "$target" 'if [ "$VENDOR" = agy ] && ! mode_writes "$MODE" && [ ${#SOURCES[@]} -eq 0 ]; then' 1 "$rep"
+      ;;
+    478)
+      # ext-run.sh: --source is not deny-checked up the tree (a source inside an .agy-deny / .codex-deny repo passes)
+      cat > "$rep" <<'MUT478'
+  : # MUTATED: --source not deny-checked up the tree
+MUT478
+      mut_replace_block "$target" '  deny_check "$real" >&2   # --source: up the tree, and its repo'"'"'s main worktree' 1 "$rep"
+      ;;
+    479)
+      # ext-run.sh: --source is not checked beneath (a deny marker below the source dir passes)
+      cat > "$rep" <<'MUT479'
+  : # MUTATED: --source not checked beneath
+MUT479
+      mut_replace_block "$target" '  deny_beneath_check "$real" --source' 1 "$rep"
+      ;;
+    480)
+      # ext-run.sh: --source skips the agy allow rule (a source repo without .agy-allow reaches agy)
+      cat > "$rep" <<'MUT480'
+  : # MUTATED: --source not allow-checked
+MUT480
+      mut_replace_block "$target" '  agy_allow_check "$real" --source' 1 "$rep"
+      ;;
+    481)
+      # ext-run.sh: build --workdir skips the agy allow rule (an agy build of a repo without .agy-allow runs)
+      cat > "$rep" <<'MUT481'
+  : # MUTATED: --workdir not allow-checked
+MUT481
+      mut_replace_block "$target" '  agy_allow_check "$BUILD_REPO" --workdir' 1 "$rep"
+      ;;
+    482)
+      # ext-run.sh: --allow-read skips the agy allow rule (agy may read an uncleared dir)
+      cat > "$rep" <<'MUT482'
+  : # MUTATED: --allow-read not allow-checked
+MUT482
+      mut_replace_block "$target" '  agy_allow_check "$real" --allow-read' 1 "$rep"
+      ;;
+    483)
+      # ext-run.sh: deny-query --vendor agy skips the allow rule (review-stage.sh and callers see an uncleared repo as allowed)
+      cat > "$rep" <<'MUT483'
+    : # MUTATED: deny-query not allow-checked
+MUT483
+      mut_replace_block "$target" '    agy_allow_check "$dq" deny-query' 1 "$rep"
+      ;;
+    484)
+      # ext-run.sh: the agy profile reads the whole ~/Library/Keychains dir again (every keychain file, not only the login one)
+      cat > "$rep" <<'MUT484'
+  : # MUTATED: agy reads the whole keychains dir
+MUT484
+      mut_replace_block "$target" '  [ "$VENDOR" = agy ] && vendor_read="$vendor_home/login.keychain-db"' 1 "$rep"
+      ;;
+    485)
+      # ext-run.sh: the agy profile no longer denies exec of /usr/bin/security (dump-keychain lists every item name)
+      cat > "$rep" <<'MUT485'
+      : # MUTATED: agy may exec /usr/bin/security
+MUT485
+      mut_replace_block "$target" '      printf '"'"'(deny process-exec (literal "/usr/bin/security"))\n'"'"'' 1 "$rep"
+      ;;
+    486)
+      # ext-run.sh: codex inherits the caller's whole environment (env without -i: SSH_AUTH_SOCK, tokens, session vars reach it)
+      cat > "$rep" <<'MUT486'
+    exec "$ENV_BIN" "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" & # MUTATED: codex inherits the environment
+MUT486
+      mut_replace_block "$target" '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
+      ;;
+    487)
+      # ext-run.sh: agy inherits the caller's whole environment (env without -i)
+      cat > "$rep" <<'MUT487'
+    exec "$ENV_BIN" "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" & # MUTATED: agy inherits the environment
+MUT487
+      mut_replace_block "$target" '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' 1 "$rep"
+      ;;
+    488)
+      # ext-run.sh: EXT_RUN_ENV_PASS accepts secret- and session-shaped names (FOO_TOKEN, SSH_AUTH_SOCK, CLAUDE_CODE_*)
+      cat > "$rep" <<'MUT488'
+  if false; then # MUTATED: EXT_RUN_ENV_PASS takes never-pass names
+MUT488
+      mut_replace_block "$target" '  if env_never_pass "$ev"; then' 1 "$rep"
+      ;;
+    489)
+      # ext-run.sh: cli_env's base allowlist gains SSH_AUTH_SOCK (the SSH agent reaches both CLIs)
+      cat > "$rep" <<'MUT489'
+CLI_ENV_BASE="PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ SSH_AUTH_SOCK" # MUTATED: SSH agent in the base list
+MUT489
+      mut_replace_block "$target" 'CLI_ENV_BASE="PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ"' 1 "$rep"
+      ;;
+    490)
+      # ext-run.sh: EXT_RUN_ENV_PASS may name HOME, TMPDIR or CODEX_HOME (the variables ext-run sets for the CLI)
+      cat > "$rep" <<'MUT490'
+    __no_such_name__) ;; # MUTATED: EXT_RUN_ENV_PASS may name owned variables
+MUT490
+      mut_replace_block "$target" '    HOME|TMPDIR|CODEX_HOME) set +f; die "USAGE: EXT_RUN_ENV_PASS names $ev, which ext-run.sh sets for the CLI itself" "$E_USAGE" ;;' 1 "$rep"
+      ;;
+    491)
+      # ext-run.sh: AGY_STEP_JQ agy_tool indexes tool_info without the object guard (a string tool_info aborts the slurping audit jq: later steps unaudited)
+      cat > "$rep" <<'MUT491'
+def agy_tool: ((.tool_name // .tool_info.name) | strings) // null; # MUTATED: agy tool name without the object guard
+MUT491
+      mut_replace_block "$target" 'def agy_tool: ((.tool_name // (.tool_info | objects | .name)) | strings) // null;' 1 "$rep"
+      ;;
+    492)
+      # ext-run.sh: AGY_STEP_JQ agy_params indexes tool_info without the object guard (a named tool with a string tool_info aborts the audit)
+      cat > "$rep" <<'MUT492'
+def agy_params: ((.tool_info.parameters | objects) // {}); # MUTATED: agy parameters without the object guard
+MUT492
+      mut_replace_block "$target" 'def agy_params: ((.tool_info | objects | .parameters | objects) // {});' 1 "$rep"
+      ;;
+    493)
+      # triage-cross-reviewer.md: the step-4 command block drops [--source <SOURCE> ...] (every agy review is ext-run's --source usage error)
+      cat > "$rep" <<'MUT493'
+     --prompt-file <run dir>/prompt.txt [--input <data-file>] [--input-dir <INPUT_DIR>] \
+MUT493
+      mut_replace_block "$target" '     --prompt-file <run dir>/prompt.txt [--source <SOURCE> ...] [--input <data-file>] [--input-dir <INPUT_DIR>] \' 1 "$rep"
+      ;;
     *)
       return 1
       ;;
@@ -4408,7 +4608,7 @@ verify_mutation() {
     53) grep -qF 'MUTATED: point rate, not Wilson LB' "$target" && ! grep -qF 'if $ch.wilsonLB >= $inc.rate' "$target" ;;
     54) grep -qF 'MUTATED: non-graded status counted as fail' "$target" && ! grep -qF 'else "unknown" end) end;' "$target" ;;
     55) grep -qF 'MUTATED: conflicting 3-way apply not pre-checked' "$target" && ! grep -qF "! grep -qi 'conflict'" "$target" ;;
-    56) grep -qF 'MUTATED: codex run without sandbox-exec' "$target" && ! grep -qF 'exec "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL"' "$target" ;;
+    56) grep -qF 'MUTATED: codex run without sandbox-exec' "$target" && ! grep -qF '"$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL"' "$target" ;;
     57) grep -qF "printf '(allow file-read* (subpath %s) (subpath %s) (subpath %s) (subpath %s)'" "$target" && ! grep -qF "printf '(allow file-read* (literal %s)" "$target" ;;
     58) grep -qF 'MUTATED: audit records aggregated_output' "$target" && grep -qF 'output: .aggregated_output}' "$target" ;;
     60) grep -qF 'MUTATED: writes allowed by default' "$target" && ! grep -qF "printf '(deny file-write* (subpath \"/\"))" "$target" ;;
@@ -4755,15 +4955,15 @@ verify_mutation() {
     423) grep -qF 'MUTATED: agy profile keeps ~/.codex' "$target" && lacks '  [ "$VENDOR" = agy ] && vendor_home="$AGY_KEYCHAINS"' "$target" ;;
     424) grep -qF 'MUTATED: agy may write the keychains' "$target" && lacks '      printf '\''(allow file-write* (subpath %s) (subpath %s))\n'\'' "$(sbpl_q "$RUNDIR_ABS")" "$(sbpl_q "$CX")"' "$target" ;;
     425) grep -qF 'MUTATED: agy may exec /usr/bin/open' "$target" && lacks '      printf '\''(deny process-exec (literal "/usr/bin/open"))\n'\''' "$target" ;;
-    426) grep -qF 'MUTATED: agy runs with the real HOME' "$target" && lacks '  ( cd "$RUNDIR_ABS" && export HOME="$AGY_HOME" && export TMPDIR="$CX/tmp" &&' "$target" ;;
-    427) grep -qF 'MUTATED: agy run without sandbox-exec' "$target" && lacks '    exec "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
+    426) grep -qF 'MUTATED: agy runs with the real HOME' "$target" && lacks '    agy) CLI_ENV+=("HOME=$AGY_HOME") ;;' "$target" ;;
+    427) grep -qF 'MUTATED: agy run without sandbox-exec' "$target" && lacks '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
     428) grep -qF 'MUTATED: no sign-in gate' "$target" && lacks '  if grep -qi '\''authentication required'\'' "$ERRLOG" 2>/dev/null ||' "$target" ;;
     429) grep -qF 'MUTATED: agy status not checked' "$target" && lacks '  if [ "$status" != SUCCESS ]; then' "$target" ;;
     430) grep -qF 'MUTATED: empty agy response passes' "$target" && lacks '  if ! printf '\''%s'\'' "$AGY_RESULT" | jq -e '\''(.response | type) == "string" and (.response | test("\\S"))'\'' >/dev/null 2>&1; then' "$target" ;;
     431) grep -qF 'MUTATED: agy exit code ignored' "$target" && lacks '    gate_fail "UNAVAILABLE: $AGY_BIN exited $RC — $(agy_detail)" "$E_UNAVAIL"' "$target" ;;
     432) grep -qF 'MUTATED: no result event passes' "$target" && lacks '  if [ -z "$AGY_RESULT" ]; then' "$target" ;;
-    433) grep -qF 'MUTATED: an ACTIVE step counts as a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
-    434) grep -qF 'MUTATED: any DONE tool is a read' "$target" && lacks '      | select(.state == "DONE") | (.tool_name // (.tool_info | objects | .name)) | select(. == "read_file" or . == "run_command")'\'' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
+    433) grep -qF 'MUTATED: an ACTIVE step counts as a read' "$target" && lacks '      | select(.state == "DONE") | agy_tool | select(. == "read_file" or . == "run_command")'"'"' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
+    434) grep -qF 'MUTATED: any DONE tool is a read' "$target" && lacks '      | select(.state == "DONE") | agy_tool | select(. == "read_file" or . == "run_command")'"'"' "$EVENTS" 2>/dev/null | head -1)' "$target" ;;
     435) grep -qF 'MUTATED: agy read gate never fails' "$target" && lacks '  if [ $((${#INPUTS[@]} + ${#INPUT_DIRS[@]})) -gt 0 ] && ! mode_writes "$MODE"; then' "$target" ;;
     436) grep -qF 'MUTATED: agy runs unaudited' "$target" && lacks '  [ "$VENDOR" = agy ] && lines=$(agy_audit_lines "$ts")' "$target" ;;
     437) grep -qF 'MUTATED: audit records every tool parameter' "$target" && lacks '         command: (($p.CommandLine // $p.Path) | if type == "string" then .[0:500] else null end)}'\'' 2>/dev/null' "$target" ;;
@@ -4801,6 +5001,28 @@ verify_mutation() {
     468) grep -qF 'MUTATED: every external vendor reported' "$target" && lacks '  for (const v of VENDORS.filter(x => isExternal(x) && inPlay(x))) {' "$target" ;;
     469) grep -qF 'MUTATED: plan vendor not in play' "$target" && lacks '  return planVendor === v || subtasks.some(st => st.plannedVendor === v || st.vendor === v) ||' "$target" ;;
     470) grep -qF 'MUTATED: agy in the bake-off pool' "$target" && lacks 'const BAKEOFF_VENDORS = ['"'"'claude'"'"', '"'"'codex'"'"']' "$target" ;;
+    472) grep -qF 'MUTATED: agy default-allow' "$target" && lacks '  [ -f "$top/.agy-allow" ] && return 0' "$target" ;;
+    473) grep -qF 'MUTATED: codex honours .agy-allow' "$target" && lacks '  [ "$VENDOR" = agy ] || return 0   # codex is default-allow: it ignores .agy-allow' "$target" ;;
+    474) grep -qF 'MUTATED: allow marker by ancestor walk' "$target" && lacks '  [ -f "$top/.agy-allow" ] && return 0' "$target" ;;
+    475) grep -qF 'MUTATED: allow dir is the path' "$target" && lacks '  if [ -n "$top" ]; then resolve_path "$top"; else printf '"'"'%s\n'"'"' "$d"; fi' "$target" ;;
+    476) grep -qF 'MUTATED: allow beats deny' "$target" ;;
+    477) grep -qF 'MUTATED: agy runs without --source' "$target" && lacks 'if [ "$VENDOR" = agy ] && ! mode_writes "$MODE" && [ ${#SOURCES[@]} -eq 0 ]; then' "$target" ;;
+    478) grep -qF 'MUTATED: --source not deny-checked up the tree' "$target" && lacks '  deny_check "$real" >&2   # --source: up the tree, and its repo'"'"'s main worktree' "$target" ;;
+    479) grep -qF 'MUTATED: --source not checked beneath' "$target" && lacks '  deny_beneath_check "$real" --source' "$target" ;;
+    480) grep -qF 'MUTATED: --source not allow-checked' "$target" && lacks '  agy_allow_check "$real" --source' "$target" ;;
+    481) grep -qF 'MUTATED: --workdir not allow-checked' "$target" && lacks '  agy_allow_check "$BUILD_REPO" --workdir' "$target" ;;
+    482) grep -qF 'MUTATED: --allow-read not allow-checked' "$target" && lacks '  agy_allow_check "$real" --allow-read' "$target" ;;
+    483) grep -qF 'MUTATED: deny-query not allow-checked' "$target" && lacks '    agy_allow_check "$dq" deny-query' "$target" ;;
+    484) grep -qF 'MUTATED: agy reads the whole keychains dir' "$target" && lacks '  [ "$VENDOR" = agy ] && vendor_read="$vendor_home/login.keychain-db"' "$target" ;;
+    485) grep -qF 'MUTATED: agy may exec /usr/bin/security' "$target" && lacks '      printf '"'"'(deny process-exec (literal "/usr/bin/security"))\n'"'"'' "$target" ;;
+    486) grep -qF 'MUTATED: codex inherits the environment' "$target" && lacks '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
+    487) grep -qF 'MUTATED: agy inherits the environment' "$target" && lacks '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
+    488) grep -qF 'MUTATED: EXT_RUN_ENV_PASS takes never-pass names' "$target" && lacks '  if env_never_pass "$ev"; then' "$target" ;;
+    489) grep -qF 'MUTATED: SSH agent in the base list' "$target" && lacks 'CLI_ENV_BASE="PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ"' "$target" ;;
+    490) grep -qF 'MUTATED: EXT_RUN_ENV_PASS may name owned variables' "$target" && lacks '    HOME|TMPDIR|CODEX_HOME) set +f; die "USAGE: EXT_RUN_ENV_PASS names $ev, which ext-run.sh sets for the CLI itself" "$E_USAGE" ;;' "$target" ;;
+    491) grep -qF 'MUTATED: agy tool name without the object guard' "$target" && lacks 'def agy_tool: ((.tool_name // (.tool_info | objects | .name)) | strings) // null;' "$target" ;;
+    492) grep -qF 'MUTATED: agy parameters without the object guard' "$target" && lacks 'def agy_params: ((.tool_info | objects | .parameters | objects) // {});' "$target" ;;
+    493) grep -qF '     --prompt-file <run dir>/prompt.txt [--input <data-file>]' "$target" && lacks '--prompt-file <run dir>/prompt.txt [--source <SOURCE> ...]' "$target" ;;
     *) return 1 ;;
   esac
 }

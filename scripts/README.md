@@ -248,8 +248,21 @@ Usage: ext-run.sh <review|read|verify|critique|fuzz|build> --prompt-file FILE
 
 `--vendor` defaults to `codex`. `build --vendor agy --level top` is exit 2 ("agy serves no top
 level") before anything else is checked, staged or spawned, whatever the tiers file holds; so is
-`--vendor agy` with `--input-dir` (codex-only), in every mode. `deny-query` (default `--vendor codex`, which `review-stage.sh` relies on) runs only
-that vendor's deny check (`--vendor agy`: agy's rules, which include codex's).
+`--vendor agy` with `--input-dir` (codex-only), in every mode, and an agy read-only run without
+`--source`. `deny-query` (default `--vendor codex`, which `review-stage.sh` relies on) runs only
+that vendor's deny check (`--vendor agy`: agy's rules, which include codex's, plus agy's allow
+rule — a repo without `.agy-allow` is exit 3).
+
+**agy is default-deny (Wave 32, owner ruling 2026-12-18); codex is default-allow.** An agy run is
+refused (exit 3) unless the repo it concerns carries an allow marker: a file named `.agy-allow` at
+the git top level of the path, or — for a path outside any git repo — in that directory itself (a
+file's own directory). There is no ancestor walk: a marker above the top level does not count. The
+rule applies to build's `--workdir`, every `--source`, every `--allow-read` and `deny-query --vendor
+agy`; the refusal names the path and the file to add. **Deny always beats allow:** `clip-creator`,
+`.codex-deny`/`.agy-deny` markers (above and beneath) and `CODEX_DENY_REPOS`/`AGY_DENY_REPOS` still
+refuse a repo that carries `.agy-allow`. codex ignores `.agy-allow`. `agy_allow_dir` /
+`agy_allow_check` are the single owner of the rule. This repo carries one (tracked, one comment
+line: cleared by the owner on 2026-12-18 — public repo, none of the Google-excluded material).
 
 ### Models come from the tiers file, never from the script
 
@@ -296,7 +309,8 @@ are the 0.171.0 binary's `WebSearchMode` enum (`disabled`, `cached`, `indexed`, 
 exec -C <workspace> --dangerously-bypass-approvals-and-sandbox -m <model> -c
 model_reasoning_effort=<effort> --ephemeral --skip-git-repo-check --ignore-user-config --json
 -o <stage>/cx/last-message.txt -c features.apps=false -c features.plugins=false - < <prompt>`,
-with `CODEX_HOME` unset. `<codex>` is the real file `CODEX_BIN` names (a PATH lookup that
+started from an **empty environment** (`/usr/bin/env -i` + `cli_env`, Wave 32; so no
+`CODEX_HOME`). `<codex>` is the real file `CODEX_BIN` names (a PATH lookup that
 never sees a shell function, symlinks resolved). The two `features` flags switch off the account's app connectors and plugins, which
 `--ignore-user-config` does not remove (a confined run saw 320 tools, 295 of them
 `mcp__codex_apps` connectors; with the flags, 24). Flags and sandbox wrapping re-verified live
@@ -313,10 +327,20 @@ memory files, touch only the workspace, and "Your filesystem access is limited t
 workspace; other paths will fail - do not search the disk." (plus the `--allow-read` paths).
 
 Options: `--prompt-file FILE` (required), `--input FILE` (repeatable), `--input-dir DIR`
-(repeatable, read-only modes) with `--input-dir-max-mb N` (default 200), `--allow-read PATH`
-(repeatable), `--schema FILE|JSON` (read only), `--workdir DIR`, `--output FILE`,
-`--patch-out FILE`, `--check CMD` and `--level` (build only), `--vendor`, `--model`,
-`--effort`, `--timeout`, `--raw`.
+(repeatable, read-only modes) with `--input-dir-max-mb N` (default 200), `--source PATH`
+(repeatable), `--allow-read PATH` (repeatable), `--schema FILE|JSON` (read only), `--workdir DIR`,
+`--output FILE`, `--patch-out FILE`, `--check CMD` and `--level` (build only), `--vendor`,
+`--model`, `--effort`, `--timeout`, `--raw`.
+
+`--source PATH` (Wave 32) names the repo or directory the staged material was taken from. It is
+**only checked**, never staged, made readable or named in the prompt (`source_check`): the deny
+check up the tree and on its repo's main worktree, no deny-listed repo or vendor deny marker
+beneath it, and for agy the `.agy-allow` rule. A missing path is exit 2. **Required for `--vendor
+agy` in every read-only mode** (exit 2 without one, before the attestation is looked at): a scratch
+`--input` file says nothing about where its content came from — the deep review found a diff of a
+denied repo, written to a temp file, passing because only the temp path was checked. Optional for
+codex (checked when given), accepted in build mode too. `triage-cross-reviewer` passes a brief's
+`SOURCE=<abs path>` lines, and the top level of any repo it diffs itself, as `--source`.
 
 Data — diffs, logs, corpora — goes in with `--input`, never inlined into the brief: the sandbox
 lets codex read only its workspace, so staging is the way in. A prompt file over 256 KB is a
@@ -350,7 +374,7 @@ carries are `review-stage.sh` snapshots, which record only codex's deny (`.codex
 
 ### agy (read-only modes and build)
 
-**Every agy run:** `cd <workspace> && HOME=<stage>/cx/home TMPDIR=<stage>/cx/tmp sandbox-exec -f
+**Every agy run:** `cd <workspace> && env -i <cli_env: PATH… HOME=<stage>/cx/home TMPDIR=<stage>/cx/tmp> sandbox-exec -f
 <agy profile> <agy> -p "<prompt>" --model <base slug> --effort <low|medium|high|xhigh>
 --output-format stream-json --dangerously-skip-permissions --print-timeout <N>s [--json-schema
 <stage>/cx/schema.json] </dev/null`. `<agy>` is the real file `AGY_BIN` names (default `agy` on
@@ -372,11 +396,22 @@ this profile. agy's own `--sandbox` is never passed. The shared watchdog enforce
   it a migrated machine looks up the old account and the run fails the sign-in gate (exit 4).
   No real marker: nothing is created (a pre-migration sign-in keeps working). A failure to create
   it is UNAVAILABLE, like any other HOME setup failure.
-- **The agy profile** differs from codex's (which is unchanged byte for byte) in three places: its
-  one `$HOME` read is `~/Library/Keychains` (read-only; metadata on `~/Library`) instead of
-  `~/.codex`, so neither `~/.codex` nor the real `~/.gemini` is readable and nothing under `$HOME`
-  is writable; its write allow is only the workspace and `<stage>/cx`; and it ends with
-  `(deny process-exec (literal "/usr/bin/open"))`, so a missing sign-in cannot open a browser.
+- **The agy profile** differs from codex's (which is unchanged byte for byte) in these places: its
+  `$HOME` reads are only the **login keychain's files** (Wave 32: `(subpath
+  "~/Library/Keychains/login.keychain-db")` plus one rule confined to that dir for its
+  `-shm`/`-wal`/`-journal` sidecars, the legacy `login.keychain` and the `.fl*` lock files;
+  metadata on the dir and `~/Library`, so no listing) instead of `~/.codex` — every other keychain
+  file (another keychain, the data-protection keychain dir) is unreadable, as are `~/.codex` and
+  the real `~/.gemini`, and nothing under `$HOME` is writable; its write allow is only the
+  workspace and `<stage>/cx`; and it ends with `(deny process-exec (literal "/usr/bin/open"))`, so
+  a missing sign-in cannot open a browser, and `(deny process-exec (literal "/usr/bin/security"))`
+  (Wave 32), so `security dump-keychain` cannot list every item name. Before Wave 32 the profile
+  read the whole `~/Library/Keychains` and allowed `security`. The isolated HOME's
+  `Library/Keychains` link still points at the whole dir; the profile, matching physical paths,
+  is what narrows it. **Unverified live:** the narrowing and the `security` deny have not been
+  run against a real agy sign-in, and the agy 1.5.32 binary embeds the strings `/usr/bin/security`
+  and `find-generic-password` — agy may read its credential by running `security`, in which case
+  the deny turns every agy run into the sign-in UNAVAILABLE (exit 4) and must be relaxed.
   agy's self-update writes into its install dir are denied by deny-by-default (harmless, not
   allowed). The preflight canaries run under the agy profile too (fail closed).
 - **Gates** (same exit codes as codex's): a sign-in failure (`Authentication required` on stderr,
@@ -392,14 +427,19 @@ this profile. agy's own `--sandbox` is never passed. The shared watchdog enforce
   `EXT_RUN_AUDIT_LOG` override), one line per tool step (ACTIVE and DONE of one `step_index`
   collapse): `{ts, runId, mode, model, cwd, tool, command}`, where `command` is `run_command`'s
   `CommandLine` or a file tool's `Path` (first 500 chars) and `null` for any other tool — never
-  another parameter (a write tool's content, a search query) and never output.
+  another parameter (a write tool's content, a search query) and never output. The audit and the
+  read gate read a step's tool name and parameters through ONE jq definition (`AGY_STEP_JQ`,
+  Wave 32), tolerant of shape: a `tool_info` or `parameters` that is not an object reads as "no
+  name" / "no parameters". Before, a string `tool_info` made the audit's slurping jq exit 5 (hidden
+  by `2>/dev/null`), so every later step went unaudited while the line-by-line gate still passed.
 - **Accounting**: `ext-run: <N> tokens (<S>s, agy/<model>) out=<M> effort=<E>` from the result's
   `usage`: N = `total_tokens` (else input + output + thinking), out = `output_tokens +
   thinking_tokens` (Gemini counts thinking apart from output).
 - **Data boundary**: `AGY_BOUNDARY_CLEARED=1`, its own variable — a codex attestation never
   clears an agy run, nor the reverse. The material goes to Google: never PHI/clinical,
   `clip-creator`, COI-sensitive or Levaira material (`agents/triage-cross-reviewer.md`,
-  `agents/triage-external.md`).
+  `agents/triage-external.md`). On top of the attestation, the repo must carry `.agy-allow`
+  (default-deny, above) and every read-only run must name its `--source`.
 - **Build (Wave 31)**: `ext-run.sh build --vendor agy --level quick|builder|deep --workdir <repo>`
   is codex's build path with agy's adapter — the same disposable worktree (carry-in, hidden
   `.git`, stage-base commit), `--input` staged as `.agy-inputs/<name>`, the pure-delta capture,
@@ -418,7 +458,9 @@ this profile. agy's own `--sandbox` is never passed. The shared watchdog enforce
 2026-12-16): every agy mode can search the web, not only `verify`. (2) `review-stage.sh` snapshots
 carry codex's deny only, so `ext-run.sh` refuses `--input-dir` for agy (exit 2, before anything
 is staged) and `triage-cross-reviewer` refuses an `INPUT_DIR` for `VENDOR=agy`; single files go
-in with `--input`, deny-checked at their own path. (3) The read gate accepts
+in with `--input`, deny-checked at their own path, and their origin is judged through the
+required `--source` (Wave 32). `--source` is the caller's statement of origin: ext-run cannot tell
+whether an `--input` really came from the named source. (3) The read gate accepts
 only `read_file`/`run_command`; an input agy could consume only through another tool would be
 refused. (4) Of the workflows only `triage-exec` plans agy (Wave 31b: `vendor: 'agy'` through
 `triage-external`, `crossReview: 'agy'` through `triage-cross-reviewer`; never danger work, no
@@ -562,8 +604,8 @@ stderr and never changes the exit code.
 | Code | Meaning | Caller action |
 |---|---|---|
 | 0 | OK — stdout is the model's answer (the JSONL events with `--raw`) | relay |
-| 2 | USAGE — bad mode/flags/missing file/bad tiers file; nothing ran | caller bug, fail loud |
-| 3 | REFUSED — deny-list hit, boundary not attested, the vendor not listed in the tiers file for this level/mode, a refused `--allow-read`, or `--patch-out` on a dirty tree; nothing ran | return `REFUSED: …` |
+| 2 | USAGE — bad mode/flags/missing file/bad tiers file, an agy read-only run without `--source`, a refused `EXT_RUN_ENV_PASS` name; nothing ran | caller bug, fail loud |
+| 3 | REFUSED — deny-list hit, agy on a repo without `.agy-allow`, boundary not attested, the vendor not listed in the tiers file for this level/mode, a refused `--allow-read`, or `--patch-out` on a dirty tree; nothing ran | return `REFUSED: …` |
 | 4 | UNAVAILABLE — CLI missing, no `sandbox-exec` or a profile that does not apply/enforce, audit log dir not writable, non-zero exit, timeout, a codex failure event / an agy result that is missing or not `SUCCESS`, agy not signed in, empty response, a read-only run with staged input that never read it (the read gate: codex no command completed with exit 0; agy no `read_file`/`run_command` step reached DONE), or the build stage could not be prepared | return `UNAVAILABLE: …`; never substitute your own work, never read as "no findings" |
 | 5 | SCHEMA — `--schema` given and the response is not valid JSON | retry once or report INCOMPLETE |
 | 6 | APPLY — build only: the patch would not apply cleanly to the real repo, so NOTHING was written (the tree is unchanged). The patch is left at `--output`; the answer still went to stdout | resolve by hand, or re-run |
@@ -590,7 +632,9 @@ Known limit: an input codex could only consume through a non-shell tool (e.g. an
 ### Deny-list and the data boundary
 
 Applied to the resolved path of `--prompt-file`, `--workdir` (and its repo top level), a
-`--schema` file, every `--input` and every `--allow-read`. "Resolved" is the whole symlink
+`--schema` file, every `--input`, every `--source` (also beneath it) and every `--allow-read`;
+for agy, the `.agy-allow` rule (above) is then applied to `--workdir`, `--source`, `--allow-read`
+and `deny-query`, and never overrides a deny. "Resolved" is the whole symlink
 chain (`resolve_path`, bash-3.2 `readlink` loop), not just the parent dir, and the resolved
 path is also the one that is read — a link in an allowed dir pointing into a denied repo is
 refused, never followed:
@@ -626,6 +670,7 @@ supplies exactly one value, its own run directory, after that path has passed th
 | `CODEX_BOUNDARY_CLEARED` / `AGY_BOUNDARY_CLEARED` | the run's vendor's own variable must be `1`, else REFUSED before anything runs |
 | `EXT_STAGE_KEEP` | `1` keeps the staging dir (its path is printed on stderr). Never keeps the build worktree |
 | `EXT_RUN_AUDIT_LOG` | the command audit log of the run (default `~/.claude/logs/ext-run/<vendor>-commands.jsonl`) |
+| `EXT_RUN_ENV_PASS` | space-separated variable **names** passed through to the CLI (Wave 32). Each CLI starts from an empty environment (`/usr/bin/env -i`) plus `cli_env`'s list, the single owner: `PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ` (when set), `HOME` and `TMPDIR` as ext-run sets them (codex: the caller's `HOME`, no `CODEX_HOME`; agy: its isolated HOME), then these names. A name matching `SSH_AUTH_SOCK`, `CLAUDE_CODE_*`, `ANTHROPIC_*`, `GEMINI_*`, `GOOGLE_*`, `OPENAI_*`, `*_TOKEN`, `*_KEY` or `*_SECRET` (`env_never_pass`), one ext-run sets itself (`HOME`, `TMPDIR`, `CODEX_HOME`) or a non-name is exit 2. The test suite passes its stubs' control variables this way; a live setup that needs a proxy (`HTTPS_PROXY`) or CA bundle variable would too |
 | `TRIAGE_TIERS` | the tiers file to read (overrides the installed and repo copies) |
 | `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES` | **cleared** at the top (also by `patch-check.sh`, `stage-worktree.sh`, `parity-suite.sh`): an inherited absolute `GIT_DIR`/`GIT_WORK_TREE` (a git hook's environment) would otherwise redirect `git -C` into another repository |
 
@@ -687,13 +732,30 @@ seam: `agents/triage-external.md` step 6's own command block, rendered for `VEND
 `<VENDOR>` and the "`X` for `VENDOR=v`" attestation map that step names, against the stub — RC and the CHANGED section (edit:
 exactly the two changed paths; no change and status ERROR: empty), and the step-9 reply built
 from them read by triage-exec.js's own `classifyBuild()` (work; with `CHANGED FILES: none`, not).
+Wave 32: AGA* pin agy's default-deny — every read-only mode refuses a run without `--source`
+(exit 2, before the attestation); an uncleared `--source` (plain dir or repo), `--workdir`,
+`--allow-read` and `deny-query --vendor agy` are exit 3; a source deep in a cleared repo and a file
+in a cleared plain dir pass; a marker above the top level counts for none of them; deny beats allow
+(`.agy-deny`, `.codex-deny` above and beneath, `clip-creator`, `AGY_DENY_REPOS`, each fixture
+carrying `.agy-allow`); codex ignores the marker and checks an optional `--source` (up the tree and
+beneath); AGA9 runs `triage-cross-reviewer` step 4's own command block for `VENDOR=agy` (with a
+SOURCE: runs; without: exit 2). N* pin the clean environment for both vendors (a planted
+`FOO_TOKEN`, `SSH_AUTH_SOCK`, `*_API_KEY`, `CLAUDE_CODE_*`, `GEMINI_*`/`GOOGLE_*`, `*_SECRET` are
+absent, `PATH` present, nothing outside the allowlist) and every refused `EXT_RUN_ENV_PASS` name;
+AG12e/AG13h/AG13i the keychain narrowing and the `security` deny (macOS: `security dump-keychain`
+exits 126; a non-login keychain, the data-protection dir and a listing are denied while the login
+keychain stays readable); AG11g a string `tool_info` that no longer hides later steps from the
+audit.
 `qc/mutate.sh` proves the confinement and audit
 guards have teeth (#56–#58), deny-by-default writes, the temp-dir read rule and the outside
 canary (#60–#62), the `--input-dir` outside-symlink refusal (#70), as well as the git-env,
 symlink and apply-back guards (#49–#51), and every agy guard (#413–#440, #442–#449; #441 the lint
 pattern for a hard-coded `gemini-*` id; #450 lint 6c2, agy never in `DANGER_FAMILIES`; #451 the agy
 column of `triage-tiers.sh`; #455 the wrapper's `VENDOR=agy` substitution pairs; #412, the Wave 30
-build refusal, was retired with it).
+build refusal, was retired with it; Wave 32: #472–#483 the default-deny rule, `--source` and deny
+beats allow, #484–#485 the keychain narrowing and the `security` deny, #486–#490 the clean
+environment and `EXT_RUN_ENV_PASS`, #491–#492 the shared step parser, #493 the cross-reviewer's
+`--source`).
 
 **Known limitation — `--check` is not sandboxed.** The check command runs in the disposable
 worktree with this user's full rights, OUTSIDE the model sandbox, and it may execute code
