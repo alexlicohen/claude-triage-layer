@@ -4,6 +4,27 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Model bump — every tier pointer to the latest version (branch tiers-claude-5-6; 2026-12-22)
+
+Trigger: Alex, "update everything to latest versions". No parity run backs the new ids.
+`config/tiers.json`: Claude builder `claude-sonnet-5-6`, deep + `triage-reviewer` + the deep claude
+challenger `claude-opus-5-6`, top `claude-fable-5-2`; codex `gpt-6-sol` -> `gpt-6.2-sol` and
+`gpt-6-astra` -> `gpt-6.3-astra` in levels, challengers and modes (source: `~/.codex/models_cache.json`
+fetched 2026-12-22). Unchanged: `claude-haiku-5-5` and `gpt-6-luna` (no newer version), agy
+(`gemini-4-*`, last listed 2026-12-16; not re-listed, that needs an agy launch). `aliasHistory` gains
+the three Claude ids; `make tiers` rewrote 4 agent files; `triage-compare.js` `DEFAULT_ADJUDICATORS`
+follows (lint 6b).
+
+Tests (check counts unchanged): `test/parity-report.sh` now freezes `aliasHistory` too
+(`test/fixtures/parity/alias-history-pinned.json`): it was the one live part of its fixture tiers,
+so a new history entry broke RV6/MV6b/MV6c/LI12. workflow-scenarios S44 takes the planned codex deep
+rung from the shipped levels instead of a literal. Pins of the shipped ids updated: parity-report
+MV0, compare-scenarios RV8/RV9/RV12/RV13/RV19, ext-run C4 (not run locally: Cortex).
+
+Deferred: README prose still compares Fable 5.1 / Opus 5.5 and their price ratios (not re-verified
+for the new versions), as does the `triage-fable-architect` description; ledger history for the
+new ids starts at n=0 (explore), so bake-off sampling returns to `sampleRate`.
+
 ## Wave 31 — agy as an external build worker (31a: `ext-run.sh build --vendor agy`) and a triage-exec plan / cross-review vendor (31b) (branch wave31-agy-build; 2026-12-17)
 
 Trigger: the Wave 30 deferred item (2): agy builds through `ext-run.sh` and `triage-external`

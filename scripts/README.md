@@ -1190,7 +1190,7 @@ reviewerTimeout?:'30m', adjudicatorTimeout?:'15m', extendResult?, supersedes?}}`
    id); membership is enforced by the workflow, which keeps the provenance (anonymized `R1..Rn`,
    label-blind order);
 4. items (ids `M1..` in file/line order) go in batches to each adjudicator (default: claude deep
-   opus·high + codex deep gpt-6-astra·high, i.e. `levels.deep` — `make lint` checks the pair
+   opus·high + codex deep gpt-6.3-astra·high, i.e. `levels.deep` — `make lint` checks the pair
    against tiers.json), **blind** to labels, reviewer ids and provenance, reading only the
    snapshot; verdict per item `real | not-real | accepted-deviation | unsure` with evidence; a
    failed batch is retried once. Every adjudicator real → **real**; every one not-real or
