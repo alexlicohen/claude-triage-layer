@@ -1,15 +1,16 @@
 {
-  "asOf": "2026-10-07",
+  "asOf": "2026-12-22",
   "parity": [
     {"date": "2026-09-23", "by": "alex", "note": "gpt-6-astra ~ Fable 5.1; Opus 5.5 top tier"},
-    {"date": "2026-09-24", "by": "parity-run", "note": "17-task suite, bands 1-4, n=1: luna-low > haiku-low; sol-medium 14/14 graded. Suite saturates above quick tier: no deep/top conclusions (ledger ~/.agents/evidence/vendor-parity.jsonl)"}
+    {"date": "2026-09-24", "by": "parity-run", "note": "17-task suite, bands 1-4, n=1: luna-low > haiku-low; sol-medium 14/14 graded. Suite saturates above quick tier: no deep/top conclusions (ledger ~/.agents/evidence/vendor-parity.jsonl)"},
+    {"date": "2026-12-22", "by": "alex", "note": "ids moved to the latest versions without a parity run: claude sonnet-5-6, opus-5-6, fable-5-2; codex gpt-6.2-sol, gpt-6.3-astra (codex models_cache 2026-12-22). luna, haiku and agy unchanged"}
   ],
   "aliasHistory": {
     "claude": {
       "haiku": [{"id": "claude-haiku-4-5-20251001", "from": "2026-09-23"}, {"id": "claude-haiku-5-5", "from": "2026-10-07"}],
-      "sonnet": [{"id": "claude-sonnet-5", "from": "2026-09-23"}, {"id": "claude-sonnet-5-5", "from": "2026-09-28"}],
-      "opus": [{"id": "claude-opus-5", "from": "2026-08-29"}, {"id": "claude-opus-5-5", "from": "2026-09-22"}],
-      "fable": [{"id": "claude-fable-5-1", "from": "2026-09-23"}]
+      "sonnet": [{"id": "claude-sonnet-5", "from": "2026-09-23"}, {"id": "claude-sonnet-5-5", "from": "2026-09-28"}, {"id": "claude-sonnet-5-6", "from": "2026-12-22"}],
+      "opus": [{"id": "claude-opus-5", "from": "2026-08-29"}, {"id": "claude-opus-5-5", "from": "2026-09-22"}, {"id": "claude-opus-5-6", "from": "2026-12-22"}],
+      "fable": [{"id": "claude-fable-5-1", "from": "2026-09-23"}, {"id": "claude-fable-5-2", "from": "2026-12-22"}]
     }
   },
   "levels": {
@@ -19,18 +20,18 @@
       "agy": {"model": "gemini-4-hydrogen", "effort": "low", "basis": "guess 2026-12-16"}
     },
     "builder": {
-      "claude": {"agent": "triage-builder", "model": "claude-sonnet-5-5", "effort": "medium"},
-      "codex": {"model": "gpt-6-sol", "effort": "medium", "basis": "parity-run 2026-09-24"},
+      "claude": {"agent": "triage-builder", "model": "claude-sonnet-5-6", "effort": "medium"},
+      "codex": {"model": "gpt-6.2-sol", "effort": "medium", "basis": "parity-run 2026-09-24; id bumped 2026-12-22"},
       "agy": {"model": "gemini-4-neon", "effort": "medium", "basis": "guess 2026-12-16"}
     },
     "deep": {
-      "claude": {"agent": "triage-deep-reasoner", "model": "claude-opus-5-5", "effort": "high"},
-      "codex": {"model": "gpt-6-astra", "effort": "high", "basis": "alex 2026-09-23"},
+      "claude": {"agent": "triage-deep-reasoner", "model": "claude-opus-5-6", "effort": "high"},
+      "codex": {"model": "gpt-6.3-astra", "effort": "high", "basis": "alex 2026-09-23; id bumped 2026-12-22"},
       "agy": {"model": "gemini-4-carbon", "effort": "high", "basis": "guess 2026-12-16"}
     },
     "top": {
-      "claude": {"agent": "triage-fable-architect", "model": "claude-fable-5-1", "effort": "xhigh"},
-      "codex": {"model": "gpt-6-astra", "effort": "xhigh", "basis": "alex 2026-09-23"}
+      "claude": {"agent": "triage-fable-architect", "model": "claude-fable-5-2", "effort": "xhigh"},
+      "codex": {"model": "gpt-6.3-astra", "effort": "xhigh", "basis": "alex 2026-09-23; id bumped 2026-12-22"}
     }
   },
   "tuning": {
@@ -39,15 +40,15 @@
     "challengerMix": {"codex": 0.9, "claude": 0.1},
     "challengers": {
       "builder": {
-        "codex": [{"model": "gpt-6-sol", "effort": "medium"}],
+        "codex": [{"model": "gpt-6.2-sol", "effort": "medium"}],
         "claude": []
       },
       "deep": {
-        "codex": [{"model": "gpt-6-sol", "effort": "medium"}, {"model": "gpt-6-astra", "effort": "high"}],
-        "claude": [{"model": "claude-opus-5-5", "effort": "medium"}]
+        "codex": [{"model": "gpt-6.2-sol", "effort": "medium"}, {"model": "gpt-6.3-astra", "effort": "high"}],
+        "claude": [{"model": "claude-opus-5-6", "effort": "medium"}]
       },
       "top": {
-        "codex": [{"model": "gpt-6-astra", "effort": "xhigh"}],
+        "codex": [{"model": "gpt-6.3-astra", "effort": "xhigh"}],
         "claude": []
       }
     },
@@ -56,17 +57,17 @@
     "pauseAtWeeklyPct": 80
   },
   "agents": {
-    "triage-reviewer": {"model": "claude-opus-5-5", "effort": "medium"},
+    "triage-reviewer": {"model": "claude-opus-5-6", "effort": "medium"},
     "triage-cross-reviewer": {"model": "claude-haiku-5-5", "effort": "low"},
     "triage-external": {"model": "claude-haiku-5-5", "effort": "low"}
   },
   "modes": {
     "codex": {
-      "review": {"model": "gpt-6-astra", "effort": "high", "basis": "alex 2026-09-23"},
-      "critique": {"model": "gpt-6-astra", "effort": "high", "basis": "alex 2026-09-23"},
-      "fuzz": {"model": "gpt-6-astra", "effort": "high", "basis": "alex 2026-09-23"},
-      "read": {"model": "gpt-6-sol", "effort": "low", "basis": "guess"},
-      "verify": {"model": "gpt-6-sol", "effort": "medium", "basis": "guess"}
+      "review": {"model": "gpt-6.3-astra", "effort": "high", "basis": "alex 2026-09-23; id bumped 2026-12-22"},
+      "critique": {"model": "gpt-6.3-astra", "effort": "high", "basis": "alex 2026-09-23; id bumped 2026-12-22"},
+      "fuzz": {"model": "gpt-6.3-astra", "effort": "high", "basis": "alex 2026-09-23; id bumped 2026-12-22"},
+      "read": {"model": "gpt-6.2-sol", "effort": "low", "basis": "guess; id bumped 2026-12-22"},
+      "verify": {"model": "gpt-6.2-sol", "effort": "medium", "basis": "guess; id bumped 2026-12-22"}
     },
     "agy": {
       "review": {"model": "gemini-4-carbon", "effort": "high", "basis": "guess 2026-12-16"},

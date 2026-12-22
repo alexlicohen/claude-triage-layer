@@ -1160,8 +1160,8 @@ chk "C3c a codex tiers entry with no effort (and no --effort) is a usage error, 
   '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "no effort" && [ ! -s "$STUB_LOG" ]'
 
 CODEX_BOUNDARY_CLEARED=1 CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF"
-chk "C4 without TRIAGE_TIERS the repo seed is used (codex read -> gpt-6-sol, low)" \
-  '[ "$RC" -eq 0 ] && grep -qx "MODEL=gpt-6-sol" "$STUB_LOG" && grep -qx "CFG=model_reasoning_effort=low" "$STUB_LOG"'
+chk "C4 without TRIAGE_TIERS the repo seed is used (codex read -> gpt-6.2-sol, low)" \
+  '[ "$RC" -eq 0 ] && grep -qx "MODEL=gpt-6\.2-sol" "$STUB_LOG" && grep -qx "CFG=model_reasoning_effort=low" "$STUB_LOG"'
 
 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=empty run_ext read --prompt-file "$BRIEF"
 chk "C5a an empty -o final message with rc 0 is UNAVAILABLE (exit 4), not a pass" \

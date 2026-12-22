@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alexlicohen/claude-triage-layer/actions/workflows/ci.yml/badge.svg)](https://github.com/alexlicohen/claude-triage-layer/actions/workflows/ci.yml)
 
-A drop-in config layer for [Claude Code](https://code.claude.com) that routes every task to the **cheapest adequate Claude model** (Haiku → Sonnet → Opus → Fable 5.1), escalates automatically when a cheaper tier's output fails verification, and reports per-tier usage — **all billed to your Claude Pro/Max subscription**, not the pay-per-token API.
+A drop-in config layer for [Claude Code](https://code.claude.com) that routes every task to the **cheapest adequate Claude model** (Haiku → Sonnet → Opus → Fable 5.2), escalates automatically when a cheaper tier's output fails verification, and reports per-tier usage — **all billed to your Claude Pro/Max subscription**, not the pay-per-token API.
 
 No app, no server, no API keys. It's seven subagent definitions, one instructions file, a statusline script, `scripts/ext-run.sh` (the single owner of every external-CLI invocation), `config/tiers.json` (the single owner of every model id and effort, Claude or external — see "Tiers are data" below), a `triage-exec` workflow, and a few settings keys.
 

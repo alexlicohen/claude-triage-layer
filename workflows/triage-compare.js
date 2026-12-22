@@ -123,7 +123,7 @@ const SEVERITIES = ['blocker', 'major', 'minor']
 const VERDICTS = ['real', 'not-real', 'accepted-deviation', 'unsure']
 // The default adjudicators = config/tiers.json levels.deep for each vendor (the DSL
 // cannot read tiers.json; test/lint.sh fails when this line and the file disagree).
-const DEFAULT_ADJUDICATORS = [{ vendor: 'claude', level: 'deep', model: 'claude-opus-5-5', effort: 'high' }, { vendor: 'codex', level: 'deep', model: 'gpt-6-astra', effort: 'high' }]
+const DEFAULT_ADJUDICATORS = [{ vendor: 'claude', level: 'deep', model: 'claude-opus-5-6', effort: 'high' }, { vendor: 'codex', level: 'deep', model: 'gpt-6.3-astra', effort: 'high' }]
 const REVIEW_USAGE = 'Expected args (kind:"review") = {\n' +
   '  kind: "review", repo: "/abs/repo", repoName: "bare-name",   // repo is never shown to a reviewer\n' +
   '  base: "<rev>", head?: "HEAD",                               // resolved to shas once; the snapshot is of head\n' +
