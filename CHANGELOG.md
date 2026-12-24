@@ -4,6 +4,19 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Rules follow the 5.6 models — retention no longer excludes material from Fable (branch rules-retention-5-6; 2026-12-24)
+
+Trigger: Alex, "accept the retention. update our rules to match the latest models". Opus 5.6 (deep
+tier, reviewer, usual orchestrator) requires the same 30-day retention as Fable, so rule 7(a) no
+longer separated anything. `triage.md` + `triage-plan` rule 7: (a) retention excludes nothing, a
+project boundary may still bar Fable; (b) classifier-sensitive work unchanged, still `noFable`; Fable
+is a second look, not an assumed upgrade. README and the `triage-fable-architect` description now
+compare Opus 5.6 / Fable 5.2 (closes the previous entry's deferred item). Wording only: no code,
+tier or test change.
+
+Deferred: removing `noFable` from `triage-exec.js` (Wave 32b); whether Fable 5.2 should stay the
+`top` rung needs a parity run.
+
 ## Model bump — every tier pointer to the latest version (branch tiers-claude-5-6; 2026-12-22)
 
 Trigger: Alex, "update everything to latest versions". No parity run backs the new ids.

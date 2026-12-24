@@ -10,7 +10,7 @@ No app, no server, no API keys. It's seven subagent definitions, one instruction
 
 ## Why this exists
 
-Frontier models burn subscription quota several times faster than Sonnet (Fable 5.1 lists at 5× Sonnet 5's price, Opus 5.5 at 2×), and every orchestrator turn re-reads its whole context. Two facts shape the design:
+Frontier models burn subscription quota several times faster than Sonnet (Fable 5.2 lists at 4× Sonnet 5.6's price, Opus 5.6 at 2×), and every orchestrator turn re-reads its whole context. Two facts shape the design:
 
 1. **A standalone router (Agent SDK / API) cannot use subscription auth** — Anthropic's policy requires API keys for SDK-built agents. The only subscription-billed implementation is configuration *inside* Claude Code.
 2. **Claude Code has no automatic prompt router** — nothing can swap the main-loop model per prompt. So triage is done by the orchestrating model itself, following a rubric, delegating to subagents pinned to cheaper/stronger models.
@@ -52,7 +52,7 @@ Model ids and efforts — Claude agents and both external vendors — live in ex
 
 - Claude Code with a **Pro or Max subscription** login (this is what makes it subscription-billed)
 - `jq` (for the installer and statusline): `brew install jq`
-- **Your orchestrator model is your choice** — the installer no longer sets `model` or `effortLevel`. Pick with `/model`: Opus 5.5 is the recommended orchestrator (Fable 5.1-level on most work at 40% of its per-token price, no 30-day retention requirement); the tiers absorb the volume either way. On a Pro plan, note that 1M-context Opus variants bill extra usage credits.
+- **Your orchestrator model is your choice** — the installer no longer sets `model` or `effortLevel`. Pick with `/model`: Opus 5.6 is the recommended orchestrator (ahead of Fable 5.2 on Anthropic's published benchmarks at half its input/output price; both models require 30-day data retention, Opus 5.5 does not); the tiers absorb the volume either way. On a Pro plan, note that 1M-context Opus variants bill extra usage credits.
 - Optional: the [`usage-guard`](https://github.com/alexlicohen/usage-guard) skill. The rubric reads its weekly-quota figure to pause bake-offs and to offer a codex shunt at ≥ 80%; without it those two steps are skipped, nothing else changes.
 - Optional: OpenAI's Codex CLI (`codex`), for the external tiers and bake-off challengers — see "Security and data flow".
 - **Version**: built and verified against Claude Code **2.1.272**. The harness permission gate needs **≥ 2.1.186** and per-agent memory needs **≥ 2.1.172**; on older builds the permission rules simply no-op and per-agent memory is ignored. `install.sh` checks `claude --version` itself and prints a specific warning per shortfall (or "could not verify" if `claude` is missing/unparseable) — warn-only, it never blocks the install.
