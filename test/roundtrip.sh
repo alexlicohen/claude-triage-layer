@@ -1740,6 +1740,42 @@ chk "SK8: drift flags a different installed SKILL.md (FORKED) and a missing one 
   '[ "$SK5_FORK_RC" -ne 0 ] && grep -qxF "FORKED: skills/triage-plan/SKILL.md" "$SK5_FORK" && [ "$SK5_MISS_RC" -ne 0 ] && grep -qxF "MISSING (not installed): skills/triage-plan/SKILL.md" "$SK5_MISS"'
 
 # =============================================================================
+# MH: qc/mutate-allowed.sh — the mutation sweep never starts on a managed machine
+# =============================================================================
+MH_BIN=$(mktemp -d)
+ALL_TMP="$ALL_TMP $MH_BIN"
+printf '#!/bin/bash\nprintf "%%b" "$MH_ENROLL"\nexit "${MH_RC:-0}"\n' > "$MH_BIN/profiles"
+chmod +x "$MH_BIN/profiles"
+# mh ENROLLMENT_OUTPUT [VAR=value ...] -> exit code of the gate, `profiles` stubbed
+mh() {
+  local out="$1"
+  shift
+  env -u CI -u MUTATE_LOCAL MH_ENROLL="$out" PATH="$MH_BIN:$PATH" "$@" \
+    bash "$REPO_DIR/qc/mutate-allowed.sh" >/dev/null 2>&1
+  echo $?
+}
+# shellcheck disable=SC2034  # used inside chk's eval'd condition strings
+MH_YES='Enrolled via DEP: Yes\nMDM enrollment: Yes (User Approved)\n'
+# shellcheck disable=SC2034
+MH_NO='Enrolled via DEP: No\nMDM enrollment: No\n'
+chk "MH1: an unmanaged Mac is cleared" '[ "$(mh "$MH_NO")" -eq 0 ]'
+chk "MH2: a managed Mac is refused (exit 2)" '[ "$(mh "$MH_YES")" -eq 2 ]'
+chk "MH3: enrollment that cannot be read is refused (empty output, failed command)" \
+  '[ "$(mh "")" -eq 2 ] && [ "$(mh "profiles: error\n" MH_RC=1)" -eq 2 ]'
+chk "MH4: CI=true and MUTATE_LOCAL=1 clear a managed machine; other values do not" \
+  '[ "$(mh "$MH_YES" CI=true)" -eq 0 ] && [ "$(mh "$MH_YES" MUTATE_LOCAL=1)" -eq 0 ] && [ "$(mh "$MH_YES" CI=false MUTATE_LOCAL=0)" -eq 2 ]'
+MH_OUT=$(mktemp)
+ALL_TMP="$ALL_TMP $MH_OUT"
+# TMPDIR is unusable on purpose: were the gate call gone, the sweep stops at its first
+# mktemp instead of starting a real run from inside this suite.
+env -u CI -u MUTATE_LOCAL MH_ENROLL="$MH_YES" PATH="$MH_BIN:$PATH" TMPDIR=/nonexistent-mutate-tmp \
+  bash "$REPO_DIR/qc/mutate.sh" --only 1 >"$MH_OUT" 2>&1
+# shellcheck disable=SC2034
+MH_RUN_RC=$?
+chk "MH5: qc/mutate.sh on a managed Mac stops at the gate (exit 2, reason printed, no baseline)" \
+  '[ "$MH_RUN_RC" -eq 2 ] && grep -q "refused: this machine is managed" "$MH_OUT" && ! grep -q "Building baseline" "$MH_OUT"'
+
+# =============================================================================
 # Result
 # =============================================================================
 echo ""

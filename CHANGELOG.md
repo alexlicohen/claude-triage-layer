@@ -4,6 +4,18 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Mutation sweep allowed on an unmanaged Mac (branch mutate-local-unmanaged; 2026-12-24)
+
+Trigger: Alex's current Mac is not managed and runs no Cortex XDR, the only reason the sweep was
+CI-only. New `qc/mutate-allowed.sh` owns the decision: CI, `MUTATE_LOCAL=1`, or a Mac reporting
+`MDM enrollment: No`; anything else (managed, unreadable, no `profiles` command) is refused. CI stays
+the merge gate. AGENTS.md, Makefile and `qc/mutate.sh` no longer say Cortex runs on "this Mac".
+
+Tests: `test/roundtrip.sh` +5 (MH1-MH5, 258 -> 263), mutation 494 (472-493 are taken by the
+unmerged wave32 branch).
+
+Limit: the gate reads MDM enrollment only; endpoint security installed without MDM is not detected.
+
 ## Rules follow the 5.6 models — retention no longer excludes material from Fable (branch rules-retention-5-6; 2026-12-24)
 
 Trigger: Alex, "accept the retention. update our rules to match the latest models". Opus 5.6 (deep
