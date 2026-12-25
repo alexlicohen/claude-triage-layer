@@ -260,7 +260,8 @@ file's own directory). There is no ancestor walk: a marker above the top level d
 rule applies to build's `--workdir`, every `--source`, every `--allow-read` and `deny-query --vendor
 agy`, and to the files sent themselves (`--input`, `--prompt-file`, a `--schema` file) when they lie
 inside a git repo: a cleared `--source` does not carry an uncleared repo's file along, while a
-scratch file outside any repo needs no marker. The refusal names the path and the file to add. **Deny always beats allow:** `clip-creator`,
+scratch file outside any repo needs no marker. An agy build also refuses a repo with a deny marker
+anywhere in it, and `--allow-read` checks every repo nested in the grant. The refusal names the path and the file to add. **Deny always beats allow:** `clip-creator`,
 `.codex-deny`/`.agy-deny` markers (above and beneath) and `CODEX_DENY_REPOS`/`AGY_DENY_REPOS` still
 refuse a repo that carries `.agy-allow`. codex ignores `.agy-allow`. `agy_allow_dir` /
 `agy_allow_check` are the single owner of the rule (`agy_allow_staged` applies it to sent files). This repo carries one (tracked, one comment

@@ -2294,6 +2294,34 @@ AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --ven
 chk "AGA10e ...and scratch files outside any repo need no marker of their own (exit 0)" '[ "$RC" -eq 0 ] && [ "$OUT" = "hello from agy" ]'
 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext review --prompt-file "$AGD/unmarked/brief.txt" --input "$AGD/unmarked/calc.txt"
 chk "AGA10f ...and codex is unaffected (exit 0)" '[ "$RC" -eq 0 ] && [ -s "$STUB_LOG" ]'
+# AGA11: gaps a cross-vendor review found (2026-12-25).
+new_repo "$AGD/nested"; agy_allow "$AGD/nested"
+mkdir -p "$AGD/nested/private"
+printf '# triage-layer test fixture: denied subtree\n' > "$AGD/nested/private/data.txt"; : > "$AGD/nested/private/.agy-deny"
+git -C "$AGD/nested" add -A; git -C "$AGD/nested" commit -qm private
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildnoop run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGD/nested" --output "$AGD/nested.patch"
+chk "AGA11 an agy build of a cleared repo with an .agy-deny subtree is REFUSED (exit 3, names it): the whole checkout would be sent" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: --workdir $AGD/nested contains .*private/.agy-deny" && [ ! -s "$AGY_LOG" ]'
+new_repo "$AGD/broken"; cp "$AGD/brief.txt" "$AGD/broken/"
+printf '[triage-layer-fixture-broken\n' >> "$AGD/broken/.git/config"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --vendor agy --source "$AGS" --prompt-file "$BRIEF" --input "$AGD/broken/brief.txt"
+chk "AGA11b an --input in a repo git cannot read is not taken for scratch (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: --input $AGD/broken/brief.txt is not cleared for agy" && [ ! -s "$AGY_LOG" ]'
+new_repo "$AGD/outer"; agy_allow "$AGD/outer"; new_repo "$AGD/outer/dep"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --source "$AGS" --prompt-file "$BRIEF" --allow-read "$AGD/outer"
+chk "AGA11c --allow-read of a cleared repo does not grant an uncleared repo nested in it (exit 3, names the nested one)" \
+  '[ "$RC" -eq 3 ] && printf "%s" "$ERR" | grep -qF "$AGD/outer/dep carries no .agy-allow" && [ ! -s "$AGY_LOG" ]'
+agy_allow "$AGD/outer/dep"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --source "$AGS" --prompt-file "$BRIEF" --allow-read "$AGD/outer"
+chk "AGA11d ...and is allowed once the nested repo is cleared too (exit 0)" '[ "$RC" -eq 0 ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --vendor agy --source "" --prompt-file "$BRIEF" --input "$DATA"
+chk "AGA11e an empty --source is a usage error (exit 2), never the current directory" \
+  '[ "$RC" -eq 2 ] && printf "%s\n" "$ERR" | grep -q "^USAGE: --source is empty" && [ ! -s "$AGY_LOG" ]'
+new_repo "$AGD/linker"; agy_allow "$AGD/linker"
+ln -s "$AGD/unmarked/calc.txt" "$AGD/linker/notes"
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildedit run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGD/linker" --check "readlink notes > '$AGD/linker.seen'"
+chk "AGA11f an untracked symlink is carried into the build worktree as a link, never as its target's bytes" \
+  '[ "$RC" -eq 0 ] && [ "$(cat "$AGD/linker.seen" 2>/dev/null)" = "$AGD/unmarked/calc.txt" ] && [ -L "$AGD/linker/notes" ]'
 # deny-query --vendor agy.
 run_ext deny-query --vendor agy "$AGD/unmarked"
 chk "AGA6 deny-query --vendor agy refuses a repo without .agy-allow (exit 3), so review-stage.sh and other callers see it" \

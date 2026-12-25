@@ -643,8 +643,19 @@ agy_allow_check() { # $1 = path, $2 = what it is (the flag) for the message. exi
 # whatever --source or --workdir names: a cleared --source must not carry an
 # uncleared repo's file along. Outside any repo it is scratch: no marker needed.
 agy_allow_staged() { # $1 = resolved file, $2 = the flag, for the message. exits E_REFUSED.
-  [ -n "$(main_worktree_of "$1")" ] || return 0
+  if [ -z "$(main_worktree_of "$1")" ] && ! git_entry_above "$1"; then return 0; fi
   agy_allow_check "$1" "$2"
+}
+# git_entry_above PATH — rc 0 when a .git entry lies in a directory above PATH: a repo
+# git itself cannot answer for (dubious ownership, broken config) is not scratch.
+git_entry_above() { # $1 = resolved path
+  local d
+  d=$(dirname "$1")
+  while :; do
+    [ -e "$d/.git" ] && return 0
+    [ "$(dirname "$d")" != "$d" ] || return 1
+    d=$(dirname "$d")
+  done
 }
 
 # source_check PATH — a --source names where staged material came from. Nothing
@@ -653,6 +664,7 @@ agy_allow_staged() { # $1 = resolved file, $2 = the flag, for the message. exits
 # then agy's allow rule. Exits on a hit; prints the resolved path.
 source_check() { # $1 = path as given
   local real
+  [ -n "$1" ] || die "USAGE: --source is empty (an unset variable?): name the repo or directory" "$E_USAGE"
   real=$(resolve_path "$1")
   [ -e "$real" ] || die "USAGE: --source path not found: $1" "$E_USAGE"
   case "$real" in *"
@@ -669,7 +681,7 @@ source_check() { # $1 = path as given
 # the vendor (deny_markers) anywhere beneath it. Exits E_REFUSED on a hit; prints
 # the resolved path.
 allow_read_check() { # $1 = path as given
-  local real
+  local real g
   real=$(resolve_path "$1")
   [ -e "$real" ] || die "USAGE: --allow-read path not found: $1" "$E_USAGE"
   case "$real" in *"
@@ -683,6 +695,12 @@ allow_read_check() { # $1 = path as given
   esac
   deny_beneath_check "$real" --allow-read
   agy_allow_check "$real" --allow-read
+  # The read grant is recursive, so every repo nested in it must be cleared as well.
+  if [ "$VENDOR" = agy ] && [ -d "$real" ]; then
+    while IFS= read -r -d '' g; do
+      agy_allow_check "$(dirname "$g")" "--allow-read (nested repo)"
+    done < <(find "$real" -mindepth 1 -name .git -prune -print0 2>/dev/null)
+  fi
   printf '%s\n' "$real"
 }
 
@@ -1041,6 +1059,8 @@ if mode_writes "$MODE"; then
   [ -n "$BUILD_REPO" ] || die "USAGE: could not resolve the top level of the repo at $WORKDIR" "$E_USAGE"
   BUILD_REPO=$(resolve_path "$BUILD_REPO")
   deny_check "$BUILD_REPO"
+  # agy: the whole checkout is sent, so a deny marker anywhere in the repo refuses it.
+  if [ "$VENDOR" = agy ]; then deny_beneath_check "$BUILD_REPO" --workdir; fi
   agy_allow_check "$BUILD_REPO" --workdir
   git -C "$BUILD_REPO" rev-parse --verify HEAD >/dev/null 2>&1 || \
     die "UNAVAILABLE: $BUILD_REPO has no commits — build mode stages from HEAD." "$E_UNAVAIL"
@@ -1188,7 +1208,9 @@ if mode_writes "$MODE"; then
   while IFS= read -r -d '' rel; do
     [ -n "$rel" ] || continue
     mkdir -p "$BUILD_WT/$(dirname "$rel")"
-    cp "$BUILD_REPO/$rel" "$BUILD_WT/$rel" || \
+    # -P: a link stays a link, as a tracked one does; following it would copy in the
+    # bytes of whatever it names, in or out of the repo.
+    cp -P "$BUILD_REPO/$rel" "$BUILD_WT/$rel" || \
       die "UNAVAILABLE: could not copy untracked file '$rel' into the build worktree" "$E_UNAVAIL"
   done < "$STAGE/meta/untracked.z"
 

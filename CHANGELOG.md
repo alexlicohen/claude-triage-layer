@@ -38,7 +38,11 @@ Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that a
 - **Audit parser.** `AGY_STEP_JQ` (`agy_tool`, `agy_params`, tolerant of non-object `tool_info` /
   `parameters`) is spliced into the audit and the read gate. Reproduced before the fix: a string
   `tool_info` made HEAD's slurping audit jq exit 5 with no lines.
-- Tests: ext-run 393 → 462 (+69): AGA10* (sent files), AGA1–AGA9 (default-deny, `--source`, deny beats allow, codex
+- **Cross-vendor review (codex, 2026-12-25), five gaps closed:** an agy build refuses a repo with a
+  deny marker anywhere in it; untracked symlinks are carried as links, not as their target's bytes
+  (codex builds too); a file in a repo git cannot read is not scratch; `--allow-read` checks repos
+  nested in the grant; an empty `--source` is a usage error.
+- Tests: ext-run 393 → 468 (+75): AGA11* (the review's gaps), AGA10* (sent files), AGA1–AGA9 (default-deny, `--source`, deny beats allow, codex
   ignores the marker, the cross-reviewer's step-4 block rendered and run with and without SOURCE),
   N1–N4 (environment for both vendors, every refused `EXT_RUN_ENV_PASS` name), AG12e / AG13h /
   AG13i (profile text; macOS probe: `security` can start, a non-login keychain, the
@@ -46,7 +50,7 @@ Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that a
   `tool_info`); every read-only agy run now names `--source`, every agy build repo and deny
   fixture carries `.agy-allow` (so the deny tests are deny-beats-allow tests); AG10f2/AG10k now
   match the deny message. Other suites unchanged.
-- Mutations: 497–500 new on 2026-12-25 (the allow rule on sent files; scratch exempt), 485 now
+- Mutations: 497–505 new on 2026-12-25 (497–500 sent files, 501–505 the review's gaps), 485 now
   re-adds the `security` exec deny; 472–493 new (472–483 allow rule / `--source` / deny beats allow, 484–485 keychain,
   486–490 environment, 491–492 step parser, 493 cross-reviewer `--source`); re-anchored 56, 426,
   427 (the `env -i` exec lines, `cli_env`'s agy HOME), 433, 434 (the read gate on `agy_tool`).
@@ -61,6 +65,10 @@ Deferred / not verified:
   need `EXT_RUN_ENV_PASS`.
 - Not blocked: `security dump-keychain` lists the login keychain's item names, and
   `login.keychain-db` itself is readable (agy needs both). Threat model: accidents.
+- Not fixed, from the same review: an archived `login.keychain` in a subfolder of
+  `~/Library/Keychains` is readable (the filename rule is not anchored to the top); a name in
+  `EXT_RUN_ENV_PASS` that ext-run.sh also uses as a variable is passed with the script's value.
+- A **codex** build still sends a subtree that carries a nested `.codex-deny` (unchanged here).
 - The suite's keychain stand-ins keep their real file names (`login.keychain-db` and two others,
   text only): do not run `test/ext-run.sh` on a managed Mac before they can be renamed.
 - `--source` is the caller's statement: ext-run cannot tell whether a scratch `--input` came from it.
