@@ -4,6 +4,80 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## Wave 32 — agy default-deny, `--source`, keychain narrowing, clean CLI environment, tolerant step parser (branch wave32-agy-default-deny; 2026-12-18)
+
+Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that agy is default-deny.
+**32a** (`scripts/ext-run.sh`, `test/ext-run.sh`, `qc/mutate.sh`, `agents/triage-cross-reviewer.md`,
+`.agy-allow`, docs; 163de33, then the 2026-12-25 pick-up below). **32b** (2026-12-25, wording approved by the owner):
+`triage.md` and the `triage-plan` skill state default-deny, `--source` and what a refusal means.
+`workflows/*.js` untouched.
+
+- **agy is default-deny.** `agy_allow_dir`/`agy_allow_check` (single owner): an agy run is refused
+  (exit 3, the message names the path and the `.agy-allow` file to add) unless the repo carries
+  `.agy-allow` at its git top level (outside git: in the directory itself); no ancestor walk.
+  Checked on build `--workdir`, every `--source`, every `--allow-read`, `deny-query --vendor
+  agy`, and (`agy_allow_staged`) on `--input`, `--prompt-file` and a `--schema` file that lie in a
+  git repo: a cleared `--source` must not carry an uncleared repo's file along. Deny always beats allow (the deny checks run first and exit). codex ignores the marker.
+  This repo carries a tracked `.agy-allow` (one comment line, the owner's 2026-12-18 clearance).
+- **`--source PATH`** (repeatable, `source_check`): where staged material came from; only checked
+  (deny up the tree and on the main worktree, beneath, agy's allow rule), never staged. Required
+  for agy in every read-only mode (exit 2, before the attestation): the review found a diff of a
+  denied repo passing because only its scratch path was checked. Optional for codex.
+  `triage-cross-reviewer`: `SOURCE=<abs path>` brief lines → `--source`; a repo the wrapper diffs
+  itself is a source; `VENDOR=agy` without one → `REFUSED: no SOURCE for agy`. The command block
+  stays vendor-neutral.
+- **Keychains.** The agy profile reads only the login keychain's files (`login.keychain-db` +
+  `-shm`/`-wal`/`-journal`, legacy `login.keychain`, `.fl*` locks; one rule confined to the dir;
+  the dir itself metadata only). An exec deny of `/usr/bin/security` was built and dropped: live,
+  it made every run the sign-in UNAVAILABLE, while the narrowed reads alone sign in.
+- **Clean environment.** codex and agy start from `/usr/bin/env -i` + `cli_env` (single owner):
+  `PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ`, `HOME`/`TMPDIR` as ext-run sets them (agy:
+  its isolated HOME; codex: no `CODEX_HOME`), and `EXT_RUN_ENV_PASS` names. `env_never_pass`
+  refuses `SSH_AUTH_SOCK`, `CLAUDE_CODE_*`, `ANTHROPIC_*`, `GEMINI_*`, `GOOGLE_*`, `OPENAI_*`,
+  `*_TOKEN`, `*_KEY`, `*_SECRET`; `HOME`/`TMPDIR`/`CODEX_HOME` and non-names are refused too
+  (exit 2). The test suite passes its stub variables through `EXT_RUN_ENV_PASS`.
+- **Audit parser.** `AGY_STEP_JQ` (`agy_tool`, `agy_params`, tolerant of non-object `tool_info` /
+  `parameters`) is spliced into the audit and the read gate. Reproduced before the fix: a string
+  `tool_info` made HEAD's slurping audit jq exit 5 with no lines.
+- **Cross-vendor review (codex, 2026-12-25), five gaps closed:** an agy build refuses a repo with a
+  deny marker anywhere in it; untracked symlinks are carried as links, not as their target's bytes
+  (codex builds too); a file in a repo git cannot read is not scratch; `--allow-read` checks repos
+  nested in the grant; an empty `--source` is a usage error.
+- Tests: ext-run 393 → 468 (+75): AGA11* (the review's gaps), AGA10* (sent files), AGA1–AGA9 (default-deny, `--source`, deny beats allow, codex
+  ignores the marker, the cross-reviewer's step-4 block rendered and run with and without SOURCE),
+  N1–N4 (environment for both vendors, every refused `EXT_RUN_ENV_PASS` name), AG12e / AG13h /
+  AG13i (profile text; macOS probe: `security` can start, a non-login keychain, the
+  data-protection dir and a listing are denied, the login keychain readable), AG11g (string
+  `tool_info`); every read-only agy run now names `--source`, every agy build repo and deny
+  fixture carries `.agy-allow` (so the deny tests are deny-beats-allow tests); AG10f2/AG10k now
+  match the deny message. Other suites unchanged.
+- Mutations: 497–505 new on 2026-12-25 (497–500 sent files, 501–505 the review's gaps), 485 now
+  re-adds the `security` exec deny; 472–493 new (472–483 allow rule / `--source` / deny beats allow, 484–485 keychain,
+  486–490 environment, 491–492 step parser, 493 cross-reviewer `--source`); re-anchored 56, 426,
+  427 (the `env -i` exec lines, `cli_env`'s agy HOME), 433, 434 (the read gate on `agy_tool`).
+  Dry-checked in memory (every ext-run/test/cross-reviewer mutation: anchor found on the intended
+  line, `bash -n`, verify true mutated and false unmutated) and kill-checked against the suite
+  without a mutated file on disk: 27/27 killed (baseline through the same harness 454/0); the
+  strict CI mutate run is the gate.
+
+Deferred / not verified:
+- Live on 2026-12-25 with a synthetic fixture: agy read and agy build (patch applied) under the
+  narrowed keychain reads, codex read under `env -i`: all exit 0. A proxy or CA variable would
+  need `EXT_RUN_ENV_PASS`.
+- Not blocked: `security dump-keychain` lists the login keychain's item names, and
+  `login.keychain-db` itself is readable (agy needs both). Threat model: accidents.
+- Not fixed, from the same review: an archived `login.keychain` in a subfolder of
+  `~/Library/Keychains` is readable (the filename rule is not anchored to the top); a name in
+  `EXT_RUN_ENV_PASS` that ext-run.sh also uses as a variable is passed with the script's value.
+- A **codex** build still sends a subtree that carries a nested `.codex-deny` (unchanged here).
+- The suite's keychain stand-ins keep their real file names (`login.keychain-db` and two others,
+  text only): do not run `test/ext-run.sh` on a managed Mac before they can be renamed.
+- `--source` is the caller's statement: ext-run cannot tell whether a scratch `--input` came from it.
+- `workflows/triage-exec.js` cross-review briefs carry no `SOURCE=` line; for `crossReview: 'agy'`
+  the wrapper derives the source from the repo it diffs (`Repository:` + `git -C <repo> diff`).
+  Not run with a real Haiku wrapper.
+- `noFable` and rule 7 stay (owner ruling 2026-12-24).
+
 ## CI: mutation sweep on Ubuntu only, in 4 parallel jobs; one run per PR update (branch ci-shard-mutate; 2026-12-25)
 
 Trigger: the macOS sweep took up to 5h16m against GitHub's 6 h job limit, or never got a runner, and

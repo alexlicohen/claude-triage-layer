@@ -23,9 +23,9 @@ The core rubric (`~/.claude/triage.md`) keeps the rules every turn needs; this s
 
 An `agent()`/`Agent` call without model/agentType runs on `CLAUDE_CODE_SUBAGENT_MODEL` (= deep/claude), never Fable; keep it so.
 
-Work reaches a non-Anthropic vendor only via the 2 external agents, and only `~/.claude/scripts/ext-run.sh` runs `codex` or `agy`. Deny: `clip-creator` always; `.codex-deny` markers opt a tree out of both vendors (challengers too), `.agy-deny` out of agy only.
+Work reaches a non-Anthropic vendor only via the 2 external agents, and only `~/.claude/scripts/ext-run.sh` runs `codex` or `agy`. Deny: `clip-creator` always; `.codex-deny` markers opt a tree out of both vendors (challengers too), `.agy-deny` out of agy only. agy is default-deny on top: only a repo with `.agy-allow` at its git top level, and only Alex adds one.
 
-**agy boundary (stricter than codex; ruling 2026-12-16):** never PHI/clinical, `clip-creator`, COI-sensitive or Levaira (consumer terms, no BAA). Staged `--input` files only (no `--input-dir`); its web search cannot be switched off yet. Never `danger` work, never in a bake-off (an agy subtask is not sampled), never the fallback for a failed codex run; a failed agy run re-runs on Claude. Threat model: accidents, not a hostile model.
+**agy boundary (stricter than codex; ruling 2026-12-16):** never PHI/clinical, `clip-creator`, COI-sensitive or Levaira (consumer terms, no BAA). Every agy read-mode run names `--source <repo or dir the material came from>` (`SOURCE=<abs path>` in a cross-reviewer brief); a build sends the whole checkout. Exit 3 "not cleared for agy" = stop or use codex/Claude; never add the marker or copy files out of the repo to get past it. Staged `--input` files only (no `--input-dir`); its web search cannot be switched off yet. Never `danger` work, never in a bake-off (an agy subtask is not sampled), never the fallback for a failed codex run; a failed agy run re-runs on Claude. Threat model: accidents, not a hostile model.
 
 ## Building a plan (core rules 1–10, full form)
 
@@ -57,7 +57,7 @@ Basics, second-opinion criteria: AGENTS.md › Verification; › Planning, deleg
 3. Non-trivial change, no objective check → `triage-reviewer` (PASS / FIX → same tier / ESCALATE → one tier up; triage-exec's cases: its table row). Never a check on your own work.
 4. Core/shared modules: end to end (AGENTS.md); triage-exec runs checks AND reviewer on `danger` subtasks at any level.
 5. Expensive fan-out: decomposition check first (AGENTS.md), ideally `triage-cross-reviewer` `critique` (other family, no Claude quota; finds hidden couplings).
-6. **Cross-vendor second opinion**: `~/.claude/scripts/ext-run.sh <mode> --vendor codex --prompt-file …` or triage-exec `crossReview: true` (codex) or `'agy'`, never the CLI. (a) explicit non-Claude model; (b) diff/corpus as a staged `--input` file, never inlined or with the real repo as cwd (nothing to write = read-only); (c) findings = signal, not verdict; (d) exit 0 with nothing = `UNAVAILABLE`, not "no findings". `CODEX_BOUNDARY_CLEARED=1` is the boundary attestation. For agy: `--vendor agy` with `AGY_BOUNDARY_CLEARED=1`; the two attestations are not interchangeable.
+6. **Cross-vendor second opinion**: `~/.claude/scripts/ext-run.sh <mode> --vendor codex --prompt-file …` or triage-exec `crossReview: true` (codex) or `'agy'`, never the CLI. (a) explicit non-Claude model; (b) diff/corpus as a staged `--input` file, never inlined or with the real repo as cwd (nothing to write = read-only); (c) findings = signal, not verdict; (d) exit 0 with nothing = `UNAVAILABLE`, not "no findings". `CODEX_BOUNDARY_CLEARED=1` is the boundary attestation. For agy: `--vendor agy --source <repo>` with `AGY_BOUNDARY_CLEARED=1`; the two attestations are not interchangeable.
 7. **Bake-off and parity workflows** (`triage-compare` build/review, `triage-parity`) never apply. After a compare: pick (or ask the user), apply, re-check, ingest (`scripts/README.md` › `parity-report.sh`). Parity: `ingest-parity`, then `report` proposes tier changes; the user approves each.
 
 ## Usage
