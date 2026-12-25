@@ -4,6 +4,21 @@ Reverse-chronological. Each entry cites the commit(s) it corresponds to and,
 where known, the test-count delta. See `test/roundtrip.sh` and `test/lint.sh`
 for the current check catalog.
 
+## CI: mutation sweep on Ubuntu only, in 4 parallel jobs; one run per PR update (branch ci-shard-mutate; 2026-12-25)
+
+Trigger: the macOS sweep took up to 5h16m against GitHub's 6 h job limit, or never got a runner, and
+Ubuntu already kills every mutation. `make mutate` is now its own job, Ubuntu only, 4 shards, beside
+`verify` (still on both OSes) instead of after it. New `qc/mutate-shard.sh` owns the split (ids dealt out
+in turn); `make mutate SHARD=2/4` runs one part, `qc/mutate.sh --list` prints the ids. Pushes run CI only
+on `main`: a PR no longer runs everything twice. Jobs per PR update: 6 (was 4, each with a full sweep).
+From the 2026-12-24 timings the longest shard should take about 40 min (unsplit: 2h14m).
+
+Tests: `test/roundtrip.sh` +4 (MS1-MS4, 263 -> 267; MS1 checks that the shards in `ci.yml` cover every
+mutation exactly once), mutations 495-496.
+
+Limits: a branch without a PR gets no CI. The macOS sweep runs only by hand (`make mutate` on an
+unmanaged Mac); do it after big changes to `ext-run.sh` or its sandbox profile.
+
 ## Mutation sweep allowed on an unmanaged Mac (branch mutate-local-unmanaged; 2026-12-24)
 
 Trigger: Alex's current Mac is not managed and runs no Cortex XDR, the only reason the sweep was
