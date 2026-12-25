@@ -36,8 +36,9 @@ tiers:
 # mutation). Strict: every cataloged mutation has a covering test, so any
 # survivor fails the gate. Runs in CI and on an unmanaged Mac; qc/mutate-allowed.sh
 # refuses a managed machine (endpoint security quarantines the mutated scripts).
+# SHARD=K/N runs one part; CI runs every part as its own job.
 mutate:
-	./qc/mutate.sh --strict
+	./qc/mutate.sh --strict $(if $(SHARD),--shard $(SHARD))
 
 # verify = the gate for any branch: lint -> test, fail-fast. It never touches the
 # live ~/.claude install, so it passes on an unmerged/unsynced branch.
