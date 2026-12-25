@@ -258,10 +258,12 @@ refused (exit 3) unless the repo it concerns carries an allow marker: a file nam
 the git top level of the path, or — for a path outside any git repo — in that directory itself (a
 file's own directory). There is no ancestor walk: a marker above the top level does not count. The
 rule applies to build's `--workdir`, every `--source`, every `--allow-read` and `deny-query --vendor
-agy`; the refusal names the path and the file to add. **Deny always beats allow:** `clip-creator`,
+agy`, and to the files sent themselves (`--input`, `--prompt-file`, a `--schema` file) when they lie
+inside a git repo: a cleared `--source` does not carry an uncleared repo's file along, while a
+scratch file outside any repo needs no marker. The refusal names the path and the file to add. **Deny always beats allow:** `clip-creator`,
 `.codex-deny`/`.agy-deny` markers (above and beneath) and `CODEX_DENY_REPOS`/`AGY_DENY_REPOS` still
 refuse a repo that carries `.agy-allow`. codex ignores `.agy-allow`. `agy_allow_dir` /
-`agy_allow_check` are the single owner of the rule. This repo carries one (tracked, one comment
+`agy_allow_check` are the single owner of the rule (`agy_allow_staged` applies it to sent files). This repo carries one (tracked, one comment
 line: cleared by the owner on 2026-12-18 — public repo, none of the Google-excluded material).
 
 ### Models come from the tiers file, never from the script
@@ -404,14 +406,13 @@ this profile. agy's own `--sandbox` is never passed. The shared watchdog enforce
   file (another keychain, the data-protection keychain dir) is unreadable, as are `~/.codex` and
   the real `~/.gemini`, and nothing under `$HOME` is writable; its write allow is only the
   workspace and `<stage>/cx`; and it ends with `(deny process-exec (literal "/usr/bin/open"))`, so
-  a missing sign-in cannot open a browser, and `(deny process-exec (literal "/usr/bin/security"))`
-  (Wave 32), so `security dump-keychain` cannot list every item name. Before Wave 32 the profile
-  read the whole `~/Library/Keychains` and allowed `security`. The isolated HOME's
+  a missing sign-in cannot open a browser. Before Wave 32 the profile read the whole
+  `~/Library/Keychains`. The isolated HOME's
   `Library/Keychains` link still points at the whole dir; the profile, matching physical paths,
-  is what narrows it. **Unverified live:** the narrowing and the `security` deny have not been
-  run against a real agy sign-in, and the agy 1.5.32 binary embeds the strings `/usr/bin/security`
-  and `find-generic-password` — agy may read its credential by running `security`, in which case
-  the deny turns every agy run into the sign-in UNAVAILABLE (exit 4) and must be relaxed.
+  is what narrows it. `/usr/bin/security` stays executable: agy reads its credential by running
+  it, and denying it turned every live run into the sign-in UNAVAILABLE (exit 4, 2026-12-25; the
+  narrowed reads alone sign in). So `security dump-keychain` can still list the login keychain's
+  item names.
   agy's self-update writes into its install dir are denied by deny-by-default (harmless, not
   allowed). The preflight canaries run under the agy profile too (fail closed).
 - **Gates** (same exit codes as codex's): a sign-in failure (`Authentication required` on stderr,
@@ -633,8 +634,8 @@ Known limit: an input codex could only consume through a non-shell tool (e.g. an
 
 Applied to the resolved path of `--prompt-file`, `--workdir` (and its repo top level), a
 `--schema` file, every `--input`, every `--source` (also beneath it) and every `--allow-read`;
-for agy, the `.agy-allow` rule (above) is then applied to `--workdir`, `--source`, `--allow-read`
-and `deny-query`, and never overrides a deny. "Resolved" is the whole symlink
+for agy, the `.agy-allow` rule (above) is then applied to `--workdir`, `--source`, `--allow-read`,
+`deny-query` and any sent file that lies in a git repo, and never overrides a deny. "Resolved" is the whole symlink
 chain (`resolve_path`, bash-3.2 `readlink` loop), not just the parent dir, and the resolved
 path is also the one that is read — a link in an allowed dir pointing into a denied repo is
 refused, never followed:
@@ -742,9 +743,10 @@ beneath); AGA9 runs `triage-cross-reviewer` step 4's own command block for `VEND
 SOURCE: runs; without: exit 2). N* pin the clean environment for both vendors (a planted
 `FOO_TOKEN`, `SSH_AUTH_SOCK`, `*_API_KEY`, `CLAUDE_CODE_*`, `GEMINI_*`/`GOOGLE_*`, `*_SECRET` are
 absent, `PATH` present, nothing outside the allowlist) and every refused `EXT_RUN_ENV_PASS` name;
-AG12e/AG13h/AG13i the keychain narrowing and the `security` deny (macOS: `security dump-keychain`
-exits 126; a non-login keychain, the data-protection dir and a listing are denied while the login
-keychain stays readable); AG11g a string `tool_info` that no longer hides later steps from the
+AGA10* the allow rule on the files sent (`--input`, `--prompt-file`, a `--schema` file inside an
+uncleared repo is exit 3 under a cleared `--source` / `--workdir`; scratch files need no marker);
+AG12e/AG13h/AG13i the keychain narrowing (macOS: a non-login keychain, the data-protection dir and
+a listing are denied while the login keychain stays readable and `security` can start); AG11g a string `tool_info` that no longer hides later steps from the
 audit.
 `qc/mutate.sh` proves the confinement and audit
 guards have teeth (#56–#58), deny-by-default writes, the temp-dir read rule and the outside
@@ -1252,7 +1254,7 @@ reviewerTimeout?:'30m', adjudicatorTimeout?:'15m', extendResult?, supersedes?}}`
    id); membership is enforced by the workflow, which keeps the provenance (anonymized `R1..Rn`,
    label-blind order);
 4. items (ids `M1..` in file/line order) go in batches to each adjudicator (default: claude deep
-   opus·high + codex deep gpt-6-astra·high, i.e. `levels.deep` — `make lint` checks the pair
+   opus·high + codex deep gpt-6.3-astra·high, i.e. `levels.deep` — `make lint` checks the pair
    against tiers.json), **blind** to labels, reviewer ids and provenance, reading only the
    snapshot; verdict per item `real | not-real | accepted-deviation | unsure` with evidence; a
    failed batch is retried once. Every adjudicator real → **real**; every one not-real or

@@ -19,7 +19,9 @@
 #   qc/mutate.sh                 run the full catalog
 #   qc/mutate.sh --only 7        run a single mutation id (debugging)
 #   qc/mutate.sh --strict        also exit non-zero if any mutation SURVIVED
-# Runs only under CI=true (or MUTATE_LOCAL=1): see the CI-only note below.
+#   qc/mutate.sh --shard 2/4     run one of 4 parts (qc/mutate-shard.sh; CI runs all of them)
+#   qc/mutate.sh --list          print the selected ids and exit (runs nothing)
+# Runs in CI, or on a machine qc/mutate-allowed.sh clears (an unmanaged Mac).
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +29,8 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 STRICT=0
 ONLY=""
+SHARD=""
+LIST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --strict)
@@ -37,8 +41,20 @@ while [ $# -gt 0 ]; do
       ONLY="${2:-}"
       shift 2
       ;;
+    --shard)
+      if [ -z "${2:-}" ]; then
+        echo "qc/mutate.sh: --shard needs K/N, e.g. 1/4" >&2
+        exit 2
+      fi
+      SHARD="$2"
+      shift 2
+      ;;
+    --list)
+      LIST=1
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--strict] [--only ID]"
+      echo "Usage: $0 [--strict] [--only ID] [--shard K/N] [--list]"
       exit 0
       ;;
     *)
@@ -48,13 +64,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# CI only (AGENTS.md, 2026-10-08): Cortex XDR on Alex's Mac quarantines the mutated
-# scripts in the temp copies as malware (Hash Control, e.g. mut-192/uninstall.sh).
-# GitHub Actions sets CI=true; MUTATE_LOCAL=1 is the deliberate local override.
-if [ "${CI:-}" != "true" ] && [ "${MUTATE_LOCAL:-}" != "1" ]; then
-  echo "qc/mutate.sh: runs in CI only (local endpoint security quarantines mutated scripts); the PR's CI run is the gate. Override: MUTATE_LOCAL=1" >&2
-  exit 2
-fi
+# Refused on a managed machine: its endpoint security quarantines the mutated copies.
+[ "$LIST" -eq 1 ] || "$SCRIPT_DIR/mutate-allowed.sh" || exit 2
 
 # 35 (the no-PATCH-line guard) was retired with that rule: staged worktrees made it
 # moot — the grade is now the worktree diff, never a patch file a candidate wrote.
@@ -241,10 +252,25 @@ fi
 # only (inPlay() and its plan-vendor arm); 470 lint 6d2 (BAKEOFF_VENDORS gains agy).
 # Wave 31c: the wrapper's step-6 block is vendor-neutral (<ATTEST>/<VENDOR>); 455 re-anchored to
 # its --vendor line, 471 the attestation map (AGB13).
-ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470 471 472 473 474 475 476 477 478 479 480 481 482 483 484 485 486 487 488 489 490 491 492 493"
+# 494 the host gate (qc/mutate-allowed.sh) clears a managed or unreadable machine.
+# 495-496 the CI split: mutate-shard.sh skips ids; ci.yml's matrix loses a shard.
+# 472-493 Wave 32a: 472-483 agy's allow rule / --source / deny beats allow, 484-485 the
+# keychain, 486-490 the CLI environment, 491-492 the step parser, 493 the cross-reviewer's
+# --source; 497-500 the allow rule on the files sent (--input, --prompt-file, --schema).
+ALL_IDS="1 2 3 4 5 6 7 8 9 10 11 12 15 17 18 19 20 21 22 23 24 25 26 28 29 31 32 33 34 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 177 178 179 180 182 183 184 185 187 189 190 191 192 193 194 195 196 197 198 199 200 202 203 204 205 206 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287 288 289 290 291 292 293 294 296 297 298 299 300 301 302 304 306 307 308 309 310 311 312 313 314 315 316 317 318 319 320 321 322 323 324 325 326 327 328 329 330 331 332 333 334 335 336 337 338 339 340 341 342 343 344 345 346 350 351 353 354 356 357 358 359 361 362 363 364 365 366 367 368 369 370 371 372 373 374 375 376 377 378 379 380 381 382 383 384 385 386 387 388 389 390 391 392 393 394 395 396 397 398 399 400 401 402 403 404 405 406 407 408 409 410 411 413 414 415 416 417 418 419 420 421 422 423 424 425 426 427 428 429 430 431 432 433 434 435 436 437 438 439 440 441 442 443 444 445 446 447 448 449 450 451 452 453 454 455 456 457 458 459 460 461 462 463 464 465 466 467 468 469 470 471 472 473 474 475 476 477 478 479 480 481 482 483 484 485 486 487 488 489 490 491 492 493 494 495 496 497 498 499 500"
 RUN_IDS="$ALL_IDS"
 if [ -n "$ONLY" ]; then
   RUN_IDS="$ONLY"
+fi
+if [ -n "$SHARD" ]; then
+  # shellcheck disable=SC2086  # RUN_IDS is a space-separated id list
+  RUN_IDS=$("$SCRIPT_DIR/mutate-shard.sh" "$SHARD" $RUN_IDS) || exit 2
+  [ "$LIST" -eq 1 ] || echo "Shard $SHARD: $(wc -l <<< "$RUN_IDS" | tr -d ' ') mutations"
+fi
+if [ "$LIST" -eq 1 ]; then
+  # shellcheck disable=SC2086
+  printf '%s\n' $RUN_IDS
+  exit 0
 fi
 
 WORK_ROOT=""
@@ -585,6 +611,13 @@ mut_file() {
     491) echo "scripts/ext-run.sh" ;;
     492) echo "scripts/ext-run.sh" ;;
     493) echo "agents/triage-cross-reviewer.md" ;;
+    494) echo "qc/mutate-allowed.sh" ;;
+    495) echo "qc/mutate-shard.sh" ;;
+    496) echo ".github/workflows/ci.yml" ;;
+    497) echo "scripts/ext-run.sh" ;;
+    498) echo "scripts/ext-run.sh" ;;
+    499) echo "scripts/ext-run.sh" ;;
+    500) echo "scripts/ext-run.sh" ;;
     *) echo "" ;;
   esac
 }
@@ -1050,7 +1083,7 @@ mut_desc() {
     482) echo "ext-run.sh: --allow-read skips the agy allow rule (agy may read an uncleared dir)" ;;
     483) echo "ext-run.sh: deny-query --vendor agy skips the allow rule (review-stage.sh and callers see an uncleared repo as allowed)" ;;
     484) echo "ext-run.sh: the agy profile reads the whole ~/Library/Keychains dir again (every keychain file, not only the login one)" ;;
-    485) echo "ext-run.sh: the agy profile no longer denies exec of /usr/bin/security (dump-keychain lists every item name)" ;;
+    485) echo "ext-run.sh: the agy profile denies exec of /usr/bin/security (agy cannot read its credential: every run is the sign-in UNAVAILABLE)" ;;
     486) echo "ext-run.sh: codex inherits the caller's whole environment (env without -i: SSH_AUTH_SOCK, tokens, session vars reach it)" ;;
     487) echo "ext-run.sh: agy inherits the caller's whole environment (env without -i)" ;;
     488) echo "ext-run.sh: EXT_RUN_ENV_PASS accepts secret- and session-shaped names (FOO_TOKEN, SSH_AUTH_SOCK, CLAUDE_CODE_*)" ;;
@@ -1059,6 +1092,13 @@ mut_desc() {
     491) echo "ext-run.sh: AGY_STEP_JQ agy_tool indexes tool_info without the object guard (a string tool_info aborts the slurping audit jq: later steps unaudited)" ;;
     492) echo "ext-run.sh: AGY_STEP_JQ agy_params indexes tool_info without the object guard (a named tool with a string tool_info aborts the audit)" ;;
     493) echo "triage-cross-reviewer.md: the step-4 command block drops [--source <SOURCE> ...] (every agy review is ext-run's --source usage error)" ;;
+    494) echo "mutate-allowed.sh: a managed Mac, or one whose enrollment cannot be read, is cleared" ;;
+    495) echo "mutate-shard.sh: off by one, so some ids are in no shard (never tested in CI)" ;;
+    496) echo "ci.yml: the matrix loses its last shard (a quarter of the catalog never runs)" ;;
+    497) echo "ext-run.sh: an --input is not checked against agy's allow rule (an uncleared repo's file reaches agy under a cleared --source)" ;;
+    498) echo "ext-run.sh: a --prompt-file is not checked against agy's allow rule (a brief kept in an uncleared repo reaches agy)" ;;
+    499) echo "ext-run.sh: a --schema file is not checked against agy's allow rule (a schema kept in an uncleared repo reaches agy)" ;;
+    500) echo "ext-run.sh: agy_allow_staged refuses files outside any git repo too (every scratch brief needs a marker)" ;;
     *) echo "" ;;
   esac
 }
@@ -1127,6 +1167,8 @@ mut_suite() {
     470) echo "lint" ;;
     471) echo "extrun" ;;
     472|473|474|475|476|477|478|479|480|481|482|483|484|485|486|487|488|489|490|491|492|493) echo "extrun" ;;
+    494|495|496) echo "roundtrip" ;;
+    497|498|499|500) echo "extrun" ;;
     296|297|298|299|300|301|302|304) echo "roundtrip" ;;
     306|307|308|309|310|311|312|313|314|315|316|317|318|319|320) echo "stagewt" ;;
     321|322|323|324|325|326|327|328) echo "scenarios" ;;
@@ -4278,6 +4320,55 @@ MUT455
 MUT471
       mut_replace_block "$target" "   \`<VENDOR>\` is the header's VENDOR." 1 "$rep"
       ;;
+    494)
+      # mutate-allowed.sh: the enrollment answer is ignored
+      cat > "$rep" <<'MUT494'
+if true; then # MUTATED: enrollment ignored
+MUT494
+      mut_replace_block "$target" "if grep -qx 'MDM enrollment: No'" 1 "$rep"
+      ;;
+    495)
+      # mutate-shard.sh: the shard index is compared one too high
+      cat > "$rep" <<'MUT495'
+  if [ $((i % n)) -eq "$k" ]; then # MUTATED: shard off by one
+MUT495
+      mut_replace_block "$target" '  if [ $((i % n)) -eq $((k - 1)) ]; then' 1 "$rep"
+      ;;
+    496)
+      # ci.yml: shard 4/4 is gone from the matrix
+      cat > "$rep" <<'MUT496'
+        shard: [1/4, 2/4, 3/4] # MUTATED: last shard dropped
+MUT496
+      mut_replace_block "$target" '        shard: [1/4, 2/4, 3/4, 4/4]' 1 "$rep"
+      ;;
+    497)
+      # ext-run.sh: an --input skips the agy allow rule
+      cat > "$rep" <<'MUT497'
+  : # MUTATED: --input not allow-checked
+MUT497
+      mut_replace_block "$target" '  agy_allow_staged "$real" --input' 1 "$rep"
+      ;;
+    498)
+      # ext-run.sh: a --prompt-file skips the agy allow rule
+      cat > "$rep" <<'MUT498'
+: # MUTATED: --prompt-file not allow-checked
+MUT498
+      mut_replace_block "$target" 'agy_allow_staged "$PROMPT_FILE" --prompt-file' 1 "$rep"
+      ;;
+    499)
+      # ext-run.sh: a --schema file skips the agy allow rule
+      cat > "$rep" <<'MUT499'
+  : # MUTATED: --schema not allow-checked
+MUT499
+      mut_replace_block "$target" '  agy_allow_staged "$SCHEMA" --schema' 1 "$rep"
+      ;;
+    500)
+      # ext-run.sh: scratch files need a marker as well
+      cat > "$rep" <<'MUT500'
+  : # MUTATED: scratch files need a marker too
+MUT500
+      mut_replace_block "$target" '  [ -n "$(main_worktree_of "$1")" ] || return 0' 1 "$rep"
+      ;;
     456)
       # triage-exec.js: an agy subtask above its VENDOR_CEILING level (top) is no longer refused
       cat > "$rep" <<'MUT456'
@@ -4477,11 +4568,12 @@ MUT484
       mut_replace_block "$target" '  [ "$VENDOR" = agy ] && vendor_read="$vendor_home/login.keychain-db"' 1 "$rep"
       ;;
     485)
-      # ext-run.sh: the agy profile no longer denies exec of /usr/bin/security (dump-keychain lists every item name)
+      # ext-run.sh: the agy profile denies exec of /usr/bin/security (agy cannot sign in)
       cat > "$rep" <<'MUT485'
-      : # MUTATED: agy may exec /usr/bin/security
+      printf '(deny process-exec (literal "/usr/bin/open"))\n'
+      printf '(deny process-exec (literal "/usr/bin/security"))\n' # MUTATED: security denied
 MUT485
-      mut_replace_block "$target" '      printf '"'"'(deny process-exec (literal "/usr/bin/security"))\n'"'"'' 1 "$rep"
+      mut_replace_block "$target" '      printf '"'"'(deny process-exec (literal "/usr/bin/open"))\n'"'"'' 1 "$rep"
       ;;
     486)
       # ext-run.sh: codex inherits the caller's whole environment (env without -i: SSH_AUTH_SOCK, tokens, session vars reach it)
@@ -4986,6 +5078,13 @@ verify_mutation() {
     454) grep -qF 'MUTATED: planners drift from triage-exec BAKEOFF_VENDORS' "$target" && lacks 'def PLANNERS: ["claude","codex"];' "$target" ;;
     455) grep -qF -- '--vendor codex --level <LEVEL>' "$target" && lacks '--vendor <VENDOR> --level <LEVEL>' "$target" ;;
     471) grep -qF '`CODEX_BOUNDARY_CLEARED` for `VENDOR=agy`' "$target" && lacks '`AGY_BOUNDARY_CLEARED` for `VENDOR=agy`' "$target" ;;
+    494) grep -qF 'MUTATED: enrollment ignored' "$target" && lacks "grep -qx 'MDM enrollment: No'" "$target" ;;
+    495) grep -qF 'MUTATED: shard off by one' "$target" && lacks '-eq $((k - 1)) ]' "$target" ;;
+    496) grep -qF 'MUTATED: last shard dropped' "$target" && lacks '4/4' "$target" ;;
+    497) grep -qF 'MUTATED: --input not allow-checked' "$target" && lacks '  agy_allow_staged "$real" --input' "$target" ;;
+    498) grep -qF 'MUTATED: --prompt-file not allow-checked' "$target" && lacks 'agy_allow_staged "$PROMPT_FILE" --prompt-file' "$target" ;;
+    499) grep -qF 'MUTATED: --schema not allow-checked' "$target" && lacks '  agy_allow_staged "$SCHEMA" --schema' "$target" ;;
+    500) grep -qF 'MUTATED: scratch files need a marker too' "$target" && lacks '  [ -n "$(main_worktree_of "$1")" ] || return 0' "$target" ;;
     456) grep -qF 'MUTATED: agy top not refused' "$target" && lacks '  if (ceiling && LEVELS.indexOf(plannedLevel) > LEVELS.indexOf(ceiling.level)) {' "$target" ;;
     457) grep -qF 'MUTATED: agy effort max not refused' "$target" && lacks '  if (ceiling && plannedEffort && EFFORTS.indexOf(plannedEffort) > EFFORTS.indexOf(ceiling.effort)) {' "$target" ;;
     458) grep -qF 'MUTATED: agy danger not refused' "$target" && lacks '  if (danger && !Object.prototype.hasOwnProperty.call(DANGER_FAMILIES, plannedVendor)) {' "$target" ;;
@@ -5014,7 +5113,7 @@ verify_mutation() {
     482) grep -qF 'MUTATED: --allow-read not allow-checked' "$target" && lacks '  agy_allow_check "$real" --allow-read' "$target" ;;
     483) grep -qF 'MUTATED: deny-query not allow-checked' "$target" && lacks '    agy_allow_check "$dq" deny-query' "$target" ;;
     484) grep -qF 'MUTATED: agy reads the whole keychains dir' "$target" && lacks '  [ "$VENDOR" = agy ] && vendor_read="$vendor_home/login.keychain-db"' "$target" ;;
-    485) grep -qF 'MUTATED: agy may exec /usr/bin/security' "$target" && lacks '      printf '"'"'(deny process-exec (literal "/usr/bin/security"))\n'"'"'' "$target" ;;
+    485) grep -qF 'MUTATED: security denied' "$target" ;;
     486) grep -qF 'MUTATED: codex inherits the environment' "$target" && lacks '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$CODEX_REAL" "$@" ) < "$PROMPT" > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
     487) grep -qF 'MUTATED: agy inherits the environment' "$target" && lacks '    exec "$ENV_BIN" -i "${CLI_ENV[@]}" "$SANDBOX_EXEC" -f "$PROFILE" "$AGY_REAL" "$@" ) < /dev/null > "$EVENTS" 2> "$ERRLOG" &' "$target" ;;
     488) grep -qF 'MUTATED: EXT_RUN_ENV_PASS takes never-pass names' "$target" && lacks '  if env_never_pass "$ev"; then' "$target" ;;

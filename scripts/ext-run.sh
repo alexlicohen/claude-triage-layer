@@ -26,10 +26,12 @@
 # deny-list. An agy run is refused (exit 3) unless the repo it concerns carries an
 # allow marker: a file named .agy-allow at the git top level of the path (for a
 # path outside any git repo: in that directory itself; never an ancestor's).
-# Checked on build's --workdir, every --source, every --allow-read and in
-# deny-query --vendor agy. Deny always beats allow: clip-creator, the vendor's
-# deny markers (above and beneath) and the deny-name lists still refuse a repo
-# that carries .agy-allow. codex ignores .agy-allow.
+# Checked on build's --workdir, every --source, every --allow-read, in deny-query
+# --vendor agy, and on the files sent themselves (--input, --prompt-file, a --schema
+# file) when they lie in a git repo: a scratch file outside any repo needs no marker
+# of its own (--source / --workdir vouches for it). Deny always beats allow:
+# clip-creator, the vendor's deny markers (above and beneath) and the deny-name
+# lists still refuse a repo that carries .agy-allow. codex ignores .agy-allow.
 #
 # Modes (mode picks the tiers entry + CLI flags + write policy):
 #   review    cross-vendor review of a diff / prompt / rubric        read-only
@@ -221,8 +223,7 @@
 #   credentials are a login-keychain item, so the agy profile reads the LOGIN
 #   keychain files in ~/Library/Keychains (login.keychain[-db] with its -shm/-wal/
 #   -journal sidecars and the .fl* lock files; Wave 32: no other keychain, no
-#   listing of the dir) and denies exec of /usr/bin/security (whose dump-keychain
-#   would list every item name) — nothing else under $HOME but the workspace and
+#   listing of the dir) — nothing else under $HOME but the workspace and
 #   scratch, and never ~/.codex or the real ~/.gemini (past conversations, user hooks,
 #   loose settings): agy runs with HOME = a fresh dir in its scratch holding only
 #   Library/Keychains -> the real one (plus an EMPTY .gemini/antigravity-unified-
@@ -637,6 +638,15 @@ agy_allow_check() { # $1 = path, $2 = what it is (the flag) for the message. exi
   die "REFUSED: $2 $(resolve_path "$1") is not cleared for agy: Google (agy) is default-deny (owner ruling 2026-12-18), and $top carries no .agy-allow. To allow it, the owner adds $top/.agy-allow (one comment line saying who cleared it for Google, and when); a marker above the repo's top level does not count, and a deny marker or deny-listed name still wins." "$E_REFUSED"
 }
 
+# agy_allow_staged — the allow rule for a file whose CONTENT is sent (--input,
+# --prompt-file, a --schema file). Inside a git repo that repo must be cleared,
+# whatever --source or --workdir names: a cleared --source must not carry an
+# uncleared repo's file along. Outside any repo it is scratch: no marker needed.
+agy_allow_staged() { # $1 = resolved file, $2 = the flag, for the message. exits E_REFUSED.
+  [ -n "$(main_worktree_of "$1")" ] || return 0
+  agy_allow_check "$1" "$2"
+}
+
 # source_check PATH — a --source names where staged material came from. Nothing
 # under it is staged or made readable; it is only judged: the deny check (up the
 # tree, and its repo's main worktree), nothing deny-listed or marked beneath it,
@@ -977,8 +987,13 @@ fi
   die "REFUSED: $BOUNDARY_VAR is not set — the caller must attest the data boundary was checked (for $VENDOR's company) before anything leaves the machine." "$E_REFUSED"
 
 deny_check "$PROMPT_FILE"
+agy_allow_staged "$PROMPT_FILE" --prompt-file
 if [ -n "$WORKDIR" ]; then deny_check "$WORKDIR"; fi
-if [ -n "$SCHEMA" ] && [ -f "$SCHEMA" ]; then SCHEMA=$(resolve_path "$SCHEMA"); deny_check "$SCHEMA"; fi
+if [ -n "$SCHEMA" ] && [ -f "$SCHEMA" ]; then
+  SCHEMA=$(resolve_path "$SCHEMA")
+  deny_check "$SCHEMA"
+  agy_allow_staged "$SCHEMA" --schema
+fi
 if [ -n "$SCHEMA" ]; then
   if [ -f "$SCHEMA" ]; then jq -e . "$SCHEMA" >/dev/null 2>&1
   else printf '%s' "$SCHEMA" | jq -e . >/dev/null 2>&1
@@ -997,6 +1012,7 @@ for src in ${INPUTS+"${INPUTS[@]}"}; do
   real=$(resolve_path "$src")
   [ -f "$real" ] || die "USAGE: --input file not found: $src" "$E_USAGE"
   deny_check "$real"
+  agy_allow_staged "$real" --input
   INPUT_REALS+=("$real")
 done
 # --source: where the staged material came from. Checked only (source_check);
@@ -1466,9 +1482,10 @@ PROFILE="$STAGE/meta/sandbox.sb"
 #     is writable;
 #   - its write allow names only the workspace and its scratch dir (agy's HOME and
 #     TMPDIR live there);
-#   - (deny process-exec (literal "/usr/bin/open")): no browser opens for a sign-in;
-#   - (deny process-exec (literal "/usr/bin/security")): `security dump-keychain`
-#     would list the name of every keychain item (Wave 32).
+#   - (deny process-exec (literal "/usr/bin/open")): no browser opens for a sign-in.
+# /usr/bin/security stays executable: agy reads its own credential by running it, and
+# denying it makes every run the sign-in UNAVAILABLE (exit 4; live, 2026-12-25). So
+# `security dump-keychain` can still list the login keychain's item names.
 # In build mode both vendors' profiles also carry the same repo rule (the real
 # repo, its git dir and its main worktree: no read, no write), and the workspace
 # is the disposable worktree — for agy, then, the worktree and the scratch dir are
@@ -1518,7 +1535,6 @@ write_profile() {
     printf '(allow file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))\n'
     if [ "$VENDOR" = agy ]; then
       printf '(deny process-exec (literal "/usr/bin/open"))\n'
-      printf '(deny process-exec (literal "/usr/bin/security"))\n'
     fi
   } > "$PROFILE"
 }

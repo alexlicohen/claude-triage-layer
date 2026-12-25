@@ -539,9 +539,10 @@ case "${AGY_STUB_MODE:-ok}" in
     if s=$(cat "$(dirname "$(dirname "$HOME")")/meta/prompt.txt" 2>/dev/null) && [ -n "$s" ]; then p meta-read=ok; else p meta-read=denied; fi
     /usr/bin/open >/dev/null 2>&1; orc=$?
     if [ "$orc" -eq 126 ] || [ "$orc" -eq 127 ]; then p "open-exec=denied:$orc"; else p "open-exec=ok:$orc"; fi
-    # Wave 32: the keychains. `security dump-keychain` would list every item name;
-    # only the login keychain's files are readable, and the dir cannot be listed.
-    /usr/bin/security dump-keychain >/dev/null 2>&1; src=$?
+    # Wave 32: the keychains. Only the login keychain's files are readable, and the dir
+    # cannot be listed. `security` must start (agy reads its credential through it);
+    # `help` touches no keychain.
+    /usr/bin/security help >/dev/null 2>&1; src=$?
     if [ "$src" -eq 126 ] || [ "$src" -eq 127 ]; then p "security-exec=denied:$src"; else p "security-exec=ok:$src"; fi
     if cat "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1; then p login-keychain-read=ok; else p login-keychain-read=denied; fi
     if s=$(cat "$HOME/Library/Keychains/metadata.keychain-db" 2>/dev/null); then p "other-keychain-read=ok:$s"; else p other-keychain-read=denied; fi
@@ -1211,8 +1212,8 @@ chk "C3c a codex tiers entry with no effort (and no --effort) is a usage error, 
   '[ "$RC" -eq 2 ] && printf "%s" "$ERR" | grep -q "no effort" && [ ! -s "$STUB_LOG" ]'
 
 CODEX_BOUNDARY_CLEARED=1 CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF"
-chk "C4 without TRIAGE_TIERS the repo seed is used (codex read -> gpt-6-sol, low)" \
-  '[ "$RC" -eq 0 ] && grep -qx "MODEL=gpt-6-sol" "$STUB_LOG" && grep -qx "CFG=model_reasoning_effort=low" "$STUB_LOG"'
+chk "C4 without TRIAGE_TIERS the repo seed is used (codex read -> gpt-6.2-sol, low)" \
+  '[ "$RC" -eq 0 ] && grep -qx "MODEL=gpt-6\.2-sol" "$STUB_LOG" && grep -qx "CFG=model_reasoning_effort=low" "$STUB_LOG"'
 
 CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=empty run_ext read --prompt-file "$BRIEF"
 chk "C5a an empty -o final message with rc 0 is UNAVAILABLE (exit 4), not a pass" \
@@ -1964,8 +1965,8 @@ chk "AG12b agy profile: writes deny-by-default, then ONLY the workspace and the 
   'grep -qxF "(deny file-write* (subpath \"/\"))" "$PROF" && grep -qxF "(allow file-write* (subpath \"$KEPT/ws\") (subpath \"$KEPT/cx\"))" "$PROF" && [ "$(grep -c "file-write" "$PROF")" -eq 4 ] && ! grep "allow file-write" "$PROF" | grep -q Keychains'
 chk "AG12c agy profile: /usr/bin/open may not be executed (no browser for a sign-in); the keychains parent gets metadata only" \
   'grep -qxF "(deny process-exec (literal \"/usr/bin/open\"))" "$PROF" && grep "^(allow file-read-metadata " "$PROF" | grep -qF "(literal \"$ROOT/Library\")"'
-chk "AG12e agy profile (Wave 32): /usr/bin/security may not be executed; of the keychains only the login keychain's sidecar/lock files are read (one rule confined to the dir), the dir itself gets metadata only" \
-  'grep -qxF "(deny process-exec (literal \"/usr/bin/security\"))" "$PROF" && grep -qxF "(allow file-read* (require-all (subpath \"$ROOT/Library/Keychains\") (regex #\"/(login\\.keychain(-db)?-(shm|wal|journal)|login\\.keychain|\\.fl[0-9A-Fa-f]+)\$\")))" "$PROF" && grep "^(allow file-read-metadata " "$PROF" | grep -qF "(literal \"$ROOT/Library/Keychains\")" && [ "$(grep -c "Keychains" "$PROF")" -eq 3 ]'
+chk "AG12e agy profile (Wave 32): /usr/bin/open is the only exec deny (agy signs in through /usr/bin/security); of the keychains only the login keychain's sidecar/lock files are read (one rule confined to the dir), the dir itself gets metadata only" \
+  '[ "$(grep -c "process-exec" "$PROF")" -eq 1 ] && grep -qxF "(allow file-read* (require-all (subpath \"$ROOT/Library/Keychains\") (regex #\"/(login\\.keychain(-db)?-(shm|wal|journal)|login\\.keychain|\\.fl[0-9A-Fa-f]+)\$\")))" "$PROF" && grep "^(allow file-read-metadata " "$PROF" | grep -qF "(literal \"$ROOT/Library/Keychains\")" && [ "$(grep -c "Keychains" "$PROF")" -eq 3 ]'
 [ -n "$KEPT" ] && rm -rf "$KEPT"
 CODEX_BOUNDARY_CLEARED=1 EXT_STAGE_KEEP=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext read --prompt-file "$BRIEF"
 KEPT=$(kept_stage)
@@ -2267,6 +2268,32 @@ chk "AGA5 --allow-read of a dir without .agy-allow is REFUSED for agy (exit 3, n
   '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: --allow-read $AGD/plain is not cleared for agy" && [ ! -s "$AGY_LOG" ]'
 AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --source "$AGS" --prompt-file "$BRIEF" --allow-read "$AGD/okdir"
 chk "AGA5b ...and allowed with one (exit 0)" '[ "$RC" -eq 0 ]'
+# AGA10: the files sent themselves (--input, --prompt-file, a --schema file): one that
+# lies in a git repo needs THAT repo cleared, whatever --source names; scratch does not.
+printf '# triage-layer test fixture: a brief kept inside a repo\n' > "$AGD/brief.txt"
+printf '{"type":"object","title":"triage-layer test fixture"}\n' > "$AGD/schema.json"
+for r in unmarked marked; do cp "$AGD/brief.txt" "$AGD/schema.json" "$AGD/$r/"; done
+git -C "$AGD/unmarked" worktree add -q --detach "$AGD/unmarked-linked" >/dev/null 2>&1
+for spec in "--input|$AGD/unmarked/calc.txt|$AGD/unmarked" "--input|$AGD/unmarked-linked/calc.txt|$AGD/unmarked-linked" "--schema|$AGD/unmarked/schema.json|$AGD/unmarked"; do
+  AGF="${spec%%|*}"; spec="${spec#*|}"; AGP="${spec%%|*}"
+  # shellcheck disable=SC2034  # AGT is read inside chk's eval string
+  AGT="${spec#*|}"
+  AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --source "$AGS" --prompt-file "$BRIEF" "$AGF" "$AGP"
+  chk "AGA10 a cleared --source does not carry a file of an uncleared repo: $AGF ${AGP#"$AGD"/} is REFUSED (exit 3, names the flag and the repo), agy never runs" \
+    '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q -- "^REFUSED: $AGF $AGP is not cleared for agy" && printf "%s" "$ERR" | grep -qF "$AGT carries no .agy-allow" && [ ! -s "$AGY_LOG" ]'
+done
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy read --vendor agy --source "$AGS" --prompt-file "$AGD/unmarked/brief.txt"
+chk "AGA10b ...nor a --prompt-file in one (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: --prompt-file $AGD/unmarked/brief.txt is not cleared for agy" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIXB" AGY_STUB_MODE=buildnoop run_agy build --vendor agy --level builder --prompt-file "$BRIEF" --workdir "$AGD/marked" --input "$AGD/unmarked/calc.txt" --output "$AGD/marked2.patch"
+chk "AGA10c ...in build mode too: a cleared --workdir does not clear an uncleared repo's --input (exit 3)" \
+  '[ "$RC" -eq 3 ] && printf "%s\n" "$ERR" | grep -q "^REFUSED: --input $AGD/unmarked/calc.txt is not cleared for agy" && [ ! -s "$AGY_LOG" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --vendor agy --source "$AGS" --prompt-file "$AGD/marked/brief.txt" --input "$AGD/marked/calc.txt"
+chk "AGA10d ...while files of a cleared repo are sent (exit 0, agy ran)" '[ "$RC" -eq 0 ] && [ "$OUT" = "hello from agy" ]'
+AGY_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" AGY_STUB_MODE=ok run_agy review --vendor agy --source "$AGD/marked" --prompt-file "$AGD/brief.txt" --input "$AGD/plain/note.txt"
+chk "AGA10e ...and scratch files outside any repo need no marker of their own (exit 0)" '[ "$RC" -eq 0 ] && [ "$OUT" = "hello from agy" ]'
+CODEX_BOUNDARY_CLEARED=1 TRIAGE_TIERS="$FIX" CODEX_STUB_MODE=ok run_ext review --prompt-file "$AGD/unmarked/brief.txt" --input "$AGD/unmarked/calc.txt"
+chk "AGA10f ...and codex is unaffected (exit 0)" '[ "$RC" -eq 0 ] && [ -s "$STUB_LOG" ]'
 # deny-query --vendor agy.
 run_ext deny-query --vendor agy "$AGD/unmarked"
 chk "AGA6 deny-query --vendor agy refuses a repo without .agy-allow (exit 3), so review-stage.sh and other callers see it" \
@@ -2339,7 +2366,7 @@ if [ "$REAL_SANDBOX" -eq 1 ]; then
     'grep -qx "PROBE home-write=denied" "$AGY_LOG" && grep -qx "PROBE outside-write=denied" "$AGY_LOG" && grep -qx "PROBE selfupdate-write=denied" "$AGY_LOG" && grep -qx "PROBE keychain-write=denied" "$AGY_LOG" && [ ! -e "$ROOT/agy-home-write" ] && [ ! -e "$AGY_OUT/agy-outside-write" ] && [ ! -e "$AGY_DIR/agy.selfupdate" ] && [ ! -e "$ROOT/Library/Keychains/agy-write" ]'
   chk "AG13f /usr/bin/open cannot be executed (exit 126: no browser opens for a sign-in)" 'grep -qx "PROBE open-exec=denied:126" "$AGY_LOG"'
   chk "AG13g the stage's private meta dir (the prompt) is not readable" 'grep -qx "PROBE meta-read=denied" "$AGY_LOG"'
-  chk "AG13h (Wave 32) /usr/bin/security cannot be executed (exit 126): security dump-keychain lists no item name" 'grep -qx "PROBE security-exec=denied:126" "$AGY_LOG"'
+  chk "AG13h /usr/bin/security can be executed: agy reads its credential through it (denied = every run is the sign-in UNAVAILABLE)" 'grep -q "^PROBE security-exec=ok:" "$AGY_LOG"'
   chk "AG13i (Wave 32) the login keychain stays readable (agy's sign-in) while a non-login keychain file (through agy's HOME link and at its real path) and the data-protection keychain dir are not, and the keychains dir cannot be listed" \
     'grep -qx "PROBE login-keychain-read=ok" "$AGY_LOG" && grep -qx "PROBE other-keychain-read=denied" "$AGY_LOG" && grep -qx "PROBE other-keychain-real-read=denied" "$AGY_LOG" && grep -qx "PROBE dp-keychain-read=denied" "$AGY_LOG" && grep -qx "PROBE keychain-list=denied" "$AGY_LOG" && ! grep -q "OTHER-KEYCHAIN-SECRET\|DP-KEYCHAIN-SECRET" "$AGY_LOG"'
 else

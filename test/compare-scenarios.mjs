@@ -979,10 +979,10 @@ const RV = await run(RA({}), RV_SCRIPT())
     adj.every(c => blindItems(c.prompt).length === RV.result.items.length && blindItems(c.prompt).every(it => /^M\d+$/.test(it.id) && Object.keys(it).join() === 'id,file,line,severity,category,claim,evidence,suggestedFix')))
   const cj = adj.find(c => c.label.startsWith('adjudicate:claude'))
   const xj = adj.find(c => c.label.startsWith('adjudicate:codex'))
-  chk('RV8: default adjudicators = claude deep (claude-opus-5-5·high, a pinned id, triage-deep-reasoner, schema) + codex deep (gpt-6-astra·high, MODE=read, INPUT_DIR = snapshot only)',
-    cj.opts.agentType === 'triage-deep-reasoner' && cj.opts.model === 'claude-opus-5-5' && cj.opts.effort === 'high' && cj.opts.schema.required.includes('verdicts') &&
+  chk('RV8: default adjudicators = claude deep (claude-opus-5-6·high, a pinned id, triage-deep-reasoner, schema) + codex deep (gpt-6.3-astra·high, MODE=read, INPUT_DIR = snapshot only)',
+    cj.opts.agentType === 'triage-deep-reasoner' && cj.opts.model === 'claude-opus-5-6' && cj.opts.effort === 'high' && cj.opts.schema.required.includes('verdicts') &&
     cj.prompt.includes(`Your ONLY input is the snapshot directory ${SNAPDIR}`) && !cj.prompt.includes('range.diff') &&
-    xj.opts.agentType === 'triage-cross-reviewer' && xj.prompt.startsWith(`VENDOR=codex\nMODE=read\nMODEL=gpt-6-astra\nEFFORT=high\nINPUT_DIR=${SNAPDIR}\n`) && !xj.prompt.includes('--input '))
+    xj.opts.agentType === 'triage-cross-reviewer' && xj.prompt.startsWith(`VENDOR=codex\nMODE=read\nMODEL=gpt-6.3-astra\nEFFORT=high\nINPUT_DIR=${SNAPDIR}\n`) && !xj.prompt.includes('--input '))
 }
 
 // ---- RV9: verdict combination ------------------------------------------------------
@@ -996,7 +996,7 @@ const RV = await run(RA({}), RV_SCRIPT())
   chk('RV9: real vs not-real => disputed; real vs unsure => disputed', rvItem(r, 'docs/b.md', 5).verdict === 'disputed' && rvItem(r, 'docs/c.md', 2).verdict === 'disputed')
   chk('RV9: disputed ids are listed, and each item keeps both adjudicators\' verdict + evidence',
     r.disputed.slice().sort().join() === [rvItem(r, 'docs/b.md', 5).id, rvItem(r, 'docs/c.md', 2).id].sort().join() &&
-    rvItem(r, 'docs/b.md', 5).adjudication.map(x => `${x.adjudicator}:${x.verdict}`).join() === 'claude-deep-claude-opus-5-5-high:real,codex-deep-gpt-6-astra-high:not-real' &&
+    rvItem(r, 'docs/b.md', 5).adjudication.map(x => `${x.adjudicator}:${x.verdict}`).join() === 'claude-deep-claude-opus-5-6-high:real,codex-deep-gpt-6.3-astra-high:not-real' &&
     rvItem(r, 'docs/b.md', 5).adjudication.every(x => /checked docs\/b\.md:5/.test(x.evidence)))
   chk('RV9: item ids are M1..Mn in file/line order', r.items.map(it => it.id).join() === r.items.map((_, i) => `M${i + 1}`).join() &&
     r.items.map(it => `${it.file}:${it.line}`).join() === 'docs/a.md:3,docs/a.md:10,docs/b.md:5,docs/b.md:8,docs/c.md:1,docs/c.md:2,docs/c.md:9')
@@ -1045,13 +1045,13 @@ const RV = await run(RA({}), RV_SCRIPT())
   chk('RV12: a top-level Claude adjudicator too', iWA >= 0 && iSA > iWA)
   chk('RV12: only top-level Claude spawns get it', events.filter(e => e.startsWith('log:⚠ Escalating to Fable')).length === 2)
   const { events: e2 } = await run(RA({}), RV_SCRIPT())
-  chk('RV12: an external reviewer/adjudicator is announced as leaving the machine', e2.some(e => e.startsWith('log:⚠ External reviewer rv-sol')) && e2.some(e => e.startsWith('log:⚠ External adjudicator codex-deep-gpt-6-astra-high')))
+  chk('RV12: an external reviewer/adjudicator is announced as leaving the machine', e2.some(e => e.startsWith('log:⚠ External reviewer rv-sol')) && e2.some(e => e.startsWith('log:⚠ External adjudicator codex-deep-gpt-6.3-astra-high')))
 }
 
 // ---- RV13: adjudicator failure => those items disputed; batching ------------------
 {
   const { result, calls, logs } = await run(RA({}), RV_SCRIPT({ 'adjudicate:codex': ['UNAVAILABLE: codex exited 1'] }))
-  chk('RV13: a failed adjudicator batch is retried once', calls.filter(c => c.label.startsWith('adjudicate:codex')).map(c => c.label).join() === 'adjudicate:codex-deep-gpt-6-astra-high@b1,adjudicate:codex-deep-gpt-6-astra-high@b1#retry')
+  chk('RV13: a failed adjudicator batch is retried once', calls.filter(c => c.label.startsWith('adjudicate:codex')).map(c => c.label).join() === 'adjudicate:codex-deep-gpt-6.3-astra-high@b1,adjudicate:codex-deep-gpt-6.3-astra-high@b1#retry')
   chk('RV13: …then every item of the batch is disputed (a missing verdict is never agreement), flagged',
     result.items.every(it => it.verdict === 'disputed') && logs.some(l => /returned no verdicts for 7 item/.test(l)))
   chk('RV13: with everything disputed no reviewer has a precision or recall (nothing agreed), yet none is unavailable',
@@ -1128,7 +1128,7 @@ const RV = await run(RA({}), RV_SCRIPT())
   const iDisp = md.indexOf('## Disputed — for Alex (2)')
   chk('RV19: markdown lists real items first, grouped by file, then the disputed ones', iReal >= 0 && iDisp > iReal && md.indexOf('### docs/a.md') > iReal && md.indexOf('### docs/b.md') < iDisp)
   const dsec = md.slice(iDisp)
-  chk('RV19: each disputed item shows BOTH adjudicators\' verdict and evidence', dsec.includes('- claude-deep-claude-opus-5-5-high: **real** — claude checked docs/b.md:5') && dsec.includes('- codex-deep-gpt-6-astra-high: **not-real** — codex checked docs/b.md:5'))
+  chk('RV19: each disputed item shows BOTH adjudicators\' verdict and evidence', dsec.includes('- claude-deep-claude-opus-5-6-high: **real** — claude checked docs/b.md:5') && dsec.includes('- codex-deep-gpt-6.3-astra-high: **not-real** — codex checked docs/b.md:5'))
   chk('RV19: the markdown ends with the score table and says nothing was applied', /\| rv-opus \| claude \| opus \| high \| ok \| 2 \| 2 \| 0 \| 0 \| 1 \| 1 \|/.test(md) && md.includes('Nothing was applied'))
 }
 

@@ -1222,10 +1222,10 @@ const BST = (id, level, extra = {}) => LV(id, level, [`src/${id}.js`], Object.as
     { subtasks: [BST('t1', 'builder')], checks: ['make test'], review: 'never', bakeoff: BO({ challengers: { builder: { codex: [], claude: [] } } }) },
     { 'builder:': ['did it'], ...GREEN }, NO_BUDGET, CMP({ planned: 'pass', challenger: 'pass' }))
   chk('S44: no challenger at the level → no-challenger', noCh.workflows.length === 0 && noCh.result.bakeoffSkipped[0].reason === 'no-challenger')
-  // A challenger identical to the planned rung (codex deep: gpt-6-astra@high) is not a challenger.
+  // A challenger identical to the planned rung (codex deep, whatever the shipped levels name) is not a challenger.
   const same = await run(
     { subtasks: [BST('t1', 'deep', { vendor: 'codex' })], checks: ['make test'], review: 'never',
-      bakeoff: BO({ challengers: { deep: { codex: [{ model: 'gpt-6-astra', effort: 'high' }], claude: [] } } }) },
+      bakeoff: BO({ challengers: { deep: { codex: [{ model: BO_REAL.levels.deep.codex.model, effort: BO_REAL.levels.deep.codex.effort }], claude: [] } } }) },
     { 'codex:deep:': [EXT('did it')], ...GREEN }, NO_BUDGET, CMP({ planned: 'pass', challenger: 'pass' }))
   chk('S44: only challenger == planned (vendor, model, effort) → no-challenger', same.workflows.length === 0 && same.result.bakeoffSkipped[0].reason === 'no-challenger')
   const badId = await run(

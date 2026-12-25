@@ -1740,6 +1740,74 @@ chk "SK8: drift flags a different installed SKILL.md (FORKED) and a missing one 
   '[ "$SK5_FORK_RC" -ne 0 ] && grep -qxF "FORKED: skills/triage-plan/SKILL.md" "$SK5_FORK" && [ "$SK5_MISS_RC" -ne 0 ] && grep -qxF "MISSING (not installed): skills/triage-plan/SKILL.md" "$SK5_MISS"'
 
 # =============================================================================
+# MH: qc/mutate-allowed.sh — the mutation sweep never starts on a managed machine
+# =============================================================================
+MH_BIN=$(mktemp -d)
+ALL_TMP="$ALL_TMP $MH_BIN"
+printf '#!/bin/bash\nprintf "%%b" "$MH_ENROLL"\nexit "${MH_RC:-0}"\n' > "$MH_BIN/profiles"
+chmod +x "$MH_BIN/profiles"
+# mh ENROLLMENT_OUTPUT [VAR=value ...] -> exit code of the gate, `profiles` stubbed
+mh() {
+  local out="$1"
+  shift
+  env -u CI -u MUTATE_LOCAL MH_ENROLL="$out" PATH="$MH_BIN:$PATH" "$@" \
+    bash "$REPO_DIR/qc/mutate-allowed.sh" >/dev/null 2>&1
+  echo $?
+}
+# shellcheck disable=SC2034  # used inside chk's eval'd condition strings
+MH_YES='Enrolled via DEP: Yes\nMDM enrollment: Yes (User Approved)\n'
+# shellcheck disable=SC2034
+MH_NO='Enrolled via DEP: No\nMDM enrollment: No\n'
+chk "MH1: an unmanaged Mac is cleared" '[ "$(mh "$MH_NO")" -eq 0 ]'
+chk "MH2: a managed Mac is refused (exit 2)" '[ "$(mh "$MH_YES")" -eq 2 ]'
+chk "MH3: enrollment that cannot be read is refused (empty output, failed command)" \
+  '[ "$(mh "")" -eq 2 ] && [ "$(mh "profiles: error\n" MH_RC=1)" -eq 2 ]'
+chk "MH4: CI=true and MUTATE_LOCAL=1 clear a managed machine; other values do not" \
+  '[ "$(mh "$MH_YES" CI=true)" -eq 0 ] && [ "$(mh "$MH_YES" MUTATE_LOCAL=1)" -eq 0 ] && [ "$(mh "$MH_YES" CI=false MUTATE_LOCAL=0)" -eq 2 ]'
+MH_OUT=$(mktemp)
+ALL_TMP="$ALL_TMP $MH_OUT"
+# TMPDIR is unusable on purpose: were the gate call gone, the sweep stops at its first
+# mktemp instead of starting a real run from inside this suite.
+env -u CI -u MUTATE_LOCAL MH_ENROLL="$MH_YES" PATH="$MH_BIN:$PATH" TMPDIR=/nonexistent-mutate-tmp \
+  bash "$REPO_DIR/qc/mutate.sh" --only 1 >"$MH_OUT" 2>&1
+# shellcheck disable=SC2034
+MH_RUN_RC=$?
+chk "MH5: qc/mutate.sh on a managed Mac stops at the gate (exit 2, reason printed, no baseline)" \
+  '[ "$MH_RUN_RC" -eq 2 ] && grep -q "refused: this machine is managed" "$MH_OUT" && ! grep -q "Building baseline" "$MH_OUT"'
+
+# --- MS: the mutation sweep is split across CI jobs; no mutation may fall between them ---
+ms_ids() { bash "$REPO_DIR/qc/mutate.sh" --list "$@"; }
+MS_CI="$REPO_DIR/.github/workflows/ci.yml"
+MS_SHARDS=$(sed -n 's/^ *shard: \[\([^]]*\)\].*/\1/p' "$MS_CI" | tr -d ' ' | tr ',' ' ')
+# shellcheck disable=SC2034  # used inside chk's eval'd condition strings
+MS_ALL=$(ms_ids | sort)
+# shellcheck disable=SC2034
+MS_UNION=$(for s in $MS_SHARDS; do ms_ids --shard "$s"; done | sort)
+chk "MS1: the shards in ci.yml cover every mutation exactly once" \
+  '[ -n "$MS_SHARDS" ] && [ "$(wc -l <<< "$MS_ALL")" -gt 400 ] && [ "$MS_UNION" = "$MS_ALL" ]'
+# shellcheck disable=SC2329,SC2317  # called from chk's eval'd condition string
+ms_bad() { # every bad spec must exit 2 and print no id
+  local s out
+  for s in 0/4 5/4 1/0 4 1/4/4 a/b 01/4 "1/4 x" ""; do
+    out=$(ms_ids --shard "$s" 2>/dev/null)
+    [ $? -eq 2 ] && [ -z "$out" ] || return 1
+  done
+}
+chk "MS2: a malformed or out-of-range shard is refused (exit 2)" 'ms_bad'
+# shellcheck disable=SC2034
+MS_EMPTY=$(ms_ids --only "1 2" --shard 3/3 2>/dev/null)
+# shellcheck disable=SC2034
+MS_EMPTY_RC=$?
+chk "MS3: more shards than mutations is refused, not an empty pass" \
+  '[ "$MS_EMPTY_RC" -eq 2 ] && [ -z "$MS_EMPTY" ]'
+# A sweep started by `make mutate SHARD=K/N` runs this suite with that make's variables in
+# the environment; they must not leak into the make calls tested here.
+# shellcheck disable=SC2329,SC2317  # called from chk's eval'd condition string
+ms_make() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u SHARD make -s -n -C "$REPO_DIR" mutate "$@"; }
+chk "MS4: CI passes its shard through make, strict; plain make mutate stays the full sweep" \
+  'grep -qF "run: make mutate SHARD=\${{ matrix.shard }}" "$MS_CI" && [ "$(ms_make SHARD=2/4)" = "./qc/mutate.sh --strict --shard 2/4" ] && ms_make | grep -qx "./qc/mutate.sh --strict *"'
+
+# =============================================================================
 # Result
 # =============================================================================
 echo ""

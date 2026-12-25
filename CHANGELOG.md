@@ -8,14 +8,15 @@ for the current check catalog.
 
 Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that agy is default-deny.
 **32a** (`scripts/ext-run.sh`, `test/ext-run.sh`, `qc/mutate.sh`, `agents/triage-cross-reviewer.md`,
-`.agy-allow`, docs; commit pending). Rule/workflow files (`triage.md`, the `triage-plan` skill,
-`AGENTS.md`, `workflows/*.js`) untouched: their wording and the `noFable`/rule-7 removal are 32b.
+`.agy-allow`, docs; 163de33, then the 2026-12-25 pick-up below). Rule/workflow files (`triage.md`, the `triage-plan` skill,
+`AGENTS.md`, `workflows/*.js`) untouched: their wording is 32b.
 
 - **agy is default-deny.** `agy_allow_dir`/`agy_allow_check` (single owner): an agy run is refused
   (exit 3, the message names the path and the `.agy-allow` file to add) unless the repo carries
   `.agy-allow` at its git top level (outside git: in the directory itself); no ancestor walk.
-  Checked on build `--workdir`, every `--source`, every `--allow-read` and `deny-query --vendor
-  agy`. Deny always beats allow (the deny checks run first and exit). codex ignores the marker.
+  Checked on build `--workdir`, every `--source`, every `--allow-read`, `deny-query --vendor
+  agy`, and (`agy_allow_staged`) on `--input`, `--prompt-file` and a `--schema` file that lie in a
+  git repo: a cleared `--source` must not carry an uncleared repo's file along. Deny always beats allow (the deny checks run first and exit). codex ignores the marker.
   This repo carries a tracked `.agy-allow` (one comment line, the owner's 2026-12-18 clearance).
 - **`--source PATH`** (repeatable, `source_check`): where staged material came from; only checked
   (deny up the tree and on the main worktree, beneath, agy's allow rule), never staged. Required
@@ -26,8 +27,8 @@ Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that a
   stays vendor-neutral.
 - **Keychains.** The agy profile reads only the login keychain's files (`login.keychain-db` +
   `-shm`/`-wal`/`-journal`, legacy `login.keychain`, `.fl*` locks; one rule confined to the dir;
-  the dir itself metadata only) and denies exec of `/usr/bin/security` (`dump-keychain` listed
-  every item name).
+  the dir itself metadata only). An exec deny of `/usr/bin/security` was built and dropped: live,
+  it made every run the sign-in UNAVAILABLE, while the narrowed reads alone sign in.
 - **Clean environment.** codex and agy start from `/usr/bin/env -i` + `cli_env` (single owner):
   `PATH USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM TZ`, `HOME`/`TMPDIR` as ext-run sets them (agy:
   its isolated HOME; codex: no `CODEX_HOME`), and `EXT_RUN_ENV_PASS` names. `env_never_pass`
@@ -37,15 +38,16 @@ Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that a
 - **Audit parser.** `AGY_STEP_JQ` (`agy_tool`, `agy_params`, tolerant of non-object `tool_info` /
   `parameters`) is spliced into the audit and the read gate. Reproduced before the fix: a string
   `tool_info` made HEAD's slurping audit jq exit 5 with no lines.
-- Tests: ext-run 393 → 454 (+61): AGA1–AGA9 (default-deny, `--source`, deny beats allow, codex
+- Tests: ext-run 393 → 462 (+69): AGA10* (sent files), AGA1–AGA9 (default-deny, `--source`, deny beats allow, codex
   ignores the marker, the cross-reviewer's step-4 block rendered and run with and without SOURCE),
   N1–N4 (environment for both vendors, every refused `EXT_RUN_ENV_PASS` name), AG12e / AG13h /
-  AG13i (profile text; macOS probe: `security dump-keychain` exits 126, a non-login keychain, the
+  AG13i (profile text; macOS probe: `security` can start, a non-login keychain, the
   data-protection dir and a listing are denied, the login keychain readable), AG11g (string
   `tool_info`); every read-only agy run now names `--source`, every agy build repo and deny
   fixture carries `.agy-allow` (so the deny tests are deny-beats-allow tests); AG10f2/AG10k now
-  match the deny message. Other suites unchanged. `make verify` rc 0.
-- Mutations: 472–493 new (472–483 allow rule / `--source` / deny beats allow, 484–485 keychain,
+  match the deny message. Other suites unchanged.
+- Mutations: 497–500 new on 2026-12-25 (the allow rule on sent files; scratch exempt), 485 now
+  re-adds the `security` exec deny; 472–493 new (472–483 allow rule / `--source` / deny beats allow, 484–485 keychain,
   486–490 environment, 491–492 step parser, 493 cross-reviewer `--source`); re-anchored 56, 426,
   427 (the `env -i` exec lines, `cli_env`'s agy HOME), 433, 434 (the read gate on `agy_tool`).
   Dry-checked in memory (every ext-run/test/cross-reviewer mutation: anchor found on the intended
@@ -54,21 +56,80 @@ Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that a
   strict CI mutate run is the gate.
 
 Deferred / not verified:
-- **No live agy run** with the narrowed keychain read or the `security` exec deny. The agy 1.5.32
-  binary embeds `/usr/bin/security` and `find-generic-password`: agy may read its credential by
-  running `security`, in which case every agy run becomes the sign-in UNAVAILABLE (exit 4) and the
-  exec deny must be relaxed (the read narrowing alone does not stop `dump-keychain` of the login
-  keychain). No live codex run under `env -i` either (auth is `~/.codex`; a proxy or CA variable
-  would need `EXT_RUN_ENV_PASS`).
-- Not blocked: a copy of `/usr/bin/security` executed from the workspace (the exec deny matches
-  the path), and parsing `login.keychain-db` itself (readable, as agy needs it). Threat model:
-  accidents.
-- `--source` is the caller's statement: ext-run cannot tell whether an `--input` came from it.
+- Live on 2026-12-25 with a synthetic fixture: agy read and agy build (patch applied) under the
+  narrowed keychain reads, codex read under `env -i`: all exit 0. A proxy or CA variable would
+  need `EXT_RUN_ENV_PASS`.
+- Not blocked: `security dump-keychain` lists the login keychain's item names, and
+  `login.keychain-db` itself is readable (agy needs both). Threat model: accidents.
+- The suite's keychain stand-ins keep their real file names (`login.keychain-db` and two others,
+  text only): do not run `test/ext-run.sh` on a managed Mac before they can be renamed.
+- `--source` is the caller's statement: ext-run cannot tell whether a scratch `--input` came from it.
 - `workflows/triage-exec.js` cross-review briefs carry no `SOURCE=` line; for `crossReview: 'agy'`
   the wrapper derives the source from the repo it diffs (`Repository:` + `git -C <repo> diff`).
   Not run with a real Haiku wrapper.
-- 32b (orchestrator): `noFable` and rule 7 removal, wording in `triage.md` / the `triage-plan`
-  skill / `AGENTS.md` for default-deny, `--source` and `EXT_RUN_ENV_PASS`.
+- `noFable` and rule 7 stay (owner ruling 2026-12-24); the wording in `triage.md` / the
+  `triage-plan` skill / `AGENTS.md` for default-deny, `--source` and `EXT_RUN_ENV_PASS` is open.
+
+## CI: mutation sweep on Ubuntu only, in 4 parallel jobs; one run per PR update (branch ci-shard-mutate; 2026-12-25)
+
+Trigger: the macOS sweep took up to 5h16m against GitHub's 6 h job limit, or never got a runner, and
+Ubuntu already kills every mutation. `make mutate` is now its own job, Ubuntu only, 4 shards, beside
+`verify` (still on both OSes) instead of after it. New `qc/mutate-shard.sh` owns the split (ids dealt out
+in turn); `make mutate SHARD=2/4` runs one part, `qc/mutate.sh --list` prints the ids. Pushes run CI only
+on `main`: a PR no longer runs everything twice. Jobs per PR update: 6 (was 4, each with a full sweep).
+From the 2026-12-24 timings the longest shard should take about 40 min (unsplit: 2h14m).
+
+Tests: `test/roundtrip.sh` +4 (MS1-MS4, 263 -> 267; MS1 checks that the shards in `ci.yml` cover every
+mutation exactly once), mutations 495-496.
+
+Limits: a branch without a PR gets no CI. The macOS sweep runs only by hand (`make mutate` on an
+unmanaged Mac); do it after big changes to `ext-run.sh` or its sandbox profile.
+
+## Mutation sweep allowed on an unmanaged Mac (branch mutate-local-unmanaged; 2026-12-24)
+
+Trigger: Alex's current Mac is not managed and runs no Cortex XDR, the only reason the sweep was
+CI-only. New `qc/mutate-allowed.sh` owns the decision: CI, `MUTATE_LOCAL=1`, or a Mac reporting
+`MDM enrollment: No`; anything else (managed, unreadable, no `profiles` command) is refused. CI stays
+the merge gate. AGENTS.md, Makefile and `qc/mutate.sh` no longer say Cortex runs on "this Mac".
+
+Tests: `test/roundtrip.sh` +5 (MH1-MH5, 258 -> 263), mutation 494 (472-493 are taken by the
+unmerged wave32 branch).
+
+Limit: the gate reads MDM enrollment only; endpoint security installed without MDM is not detected.
+
+## Rules follow the 5.6 models — retention no longer excludes material from Fable (branch rules-retention-5-6; 2026-12-24)
+
+Trigger: Alex, "accept the retention. update our rules to match the latest models". Opus 5.6 (deep
+tier, reviewer, usual orchestrator) requires the same 30-day retention as Fable, so rule 7(a) no
+longer separated anything. `triage.md` + `triage-plan` rule 7: (a) retention excludes nothing, a
+project boundary may still bar Fable; (b) classifier-sensitive work unchanged, still `noFable`; Fable
+is a second look, not an assumed upgrade. README and the `triage-fable-architect` description now
+compare Opus 5.6 / Fable 5.2 (closes the previous entry's deferred item). Wording only: no code,
+tier or test change.
+
+Deferred: removing `noFable` from `triage-exec.js` (Wave 32b); whether Fable 5.2 should stay the
+`top` rung needs a parity run.
+
+## Model bump — every tier pointer to the latest version (branch tiers-claude-5-6; 2026-12-22)
+
+Trigger: Alex, "update everything to latest versions". No parity run backs the new ids.
+`config/tiers.json`: Claude builder `claude-sonnet-5-6`, deep + `triage-reviewer` + the deep claude
+challenger `claude-opus-5-6`, top `claude-fable-5-2`; codex `gpt-6-sol` -> `gpt-6.2-sol` and
+`gpt-6-astra` -> `gpt-6.3-astra` in levels, challengers and modes (source: `~/.codex/models_cache.json`
+fetched 2026-12-22). Unchanged: `claude-haiku-5-5` and `gpt-6-luna` (no newer version), agy
+(`gemini-4-*`, last listed 2026-12-16; not re-listed, that needs an agy launch). `aliasHistory` gains
+the three Claude ids; `make tiers` rewrote 4 agent files; `triage-compare.js` `DEFAULT_ADJUDICATORS`
+follows (lint 6b).
+
+Tests (check counts unchanged): `test/parity-report.sh` now freezes `aliasHistory` too
+(`test/fixtures/parity/alias-history-pinned.json`): it was the one live part of its fixture tiers,
+so a new history entry broke RV6/MV6b/MV6c/LI12. workflow-scenarios S44 takes the planned codex deep
+rung from the shipped levels instead of a literal. Pins of the shipped ids updated: parity-report
+MV0, compare-scenarios RV8/RV9/RV12/RV13/RV19, ext-run C4 (not run locally: Cortex).
+
+Deferred: README prose still compares Fable 5.1 / Opus 5.5 and their price ratios (not re-verified
+for the new versions), as does the `triage-fable-architect` description; ledger history for the
+new ids starts at n=0 (explore), so bake-off sampling returns to `sampleRate`.
 
 ## Wave 31 — agy as an external build worker (31a: `ext-run.sh build --vendor agy`) and a triage-exec plan / cross-review vendor (31b) (branch wave31-agy-build; 2026-12-17)
 

@@ -1,7 +1,9 @@
 name: CI
 
+# One run per PR update; pushes run only on main (a branch without a PR gets no CI).
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -31,5 +33,21 @@ jobs:
       - name: make verify
         run: make verify
 
+  # Ubuntu only: it kills every mutation, and macOS took up to 5h16m of GitHub's 6 h job
+  # limit to repeat that (verify still runs on both). Split to shorten the wait. To change
+  # the count, edit the list: test/roundtrip.sh MS1 checks that these shards cover every
+  # mutation exactly once.
+  mutate:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
       - name: make mutate (strict — any surviving mutant fails)
-        run: make mutate
+        run: make mutate SHARD=${{ matrix.shard }}
