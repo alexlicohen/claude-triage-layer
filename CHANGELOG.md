@@ -8,8 +8,9 @@ for the current check catalog.
 
 Trigger: the 2026-12-18 deep review of Waves 30–31 and the owner ruling that agy is default-deny.
 **32a** (`scripts/ext-run.sh`, `test/ext-run.sh`, `qc/mutate.sh`, `agents/triage-cross-reviewer.md`,
-`.agy-allow`, docs; 163de33, then the 2026-12-25 pick-up below). Rule/workflow files (`triage.md`, the `triage-plan` skill,
-`AGENTS.md`, `workflows/*.js`) untouched: their wording is 32b.
+`.agy-allow`, docs; 163de33, then the 2026-12-25 pick-up below). **32b** (2026-12-25, wording approved by the owner):
+`triage.md` and the `triage-plan` skill state default-deny, `--source` and what a refusal means.
+`workflows/*.js` untouched.
 
 - **agy is default-deny.** `agy_allow_dir`/`agy_allow_check` (single owner): an agy run is refused
   (exit 3, the message names the path and the `.agy-allow` file to add) unless the repo carries
@@ -75,8 +76,7 @@ Deferred / not verified:
 - `workflows/triage-exec.js` cross-review briefs carry no `SOURCE=` line; for `crossReview: 'agy'`
   the wrapper derives the source from the repo it diffs (`Repository:` + `git -C <repo> diff`).
   Not run with a real Haiku wrapper.
-- `noFable` and rule 7 stay (owner ruling 2026-12-24); the wording in `triage.md` / the
-  `triage-plan` skill / `AGENTS.md` for default-deny, `--source` and `EXT_RUN_ENV_PASS` is open.
+- `noFable` and rule 7 stay (owner ruling 2026-12-24).
 
 ## CI: mutation sweep on Ubuntu only, in 4 parallel jobs; one run per PR update (branch ci-shard-mutate; 2026-12-25)
 
